@@ -20,20 +20,25 @@ import reactor.core.publisher.Mono;
 
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 //The unlock of the amplifier (GoAhead-Webs, HTTP/1.0, port 80): one POST of the firmware form of its web page with a
-//text file of a few bytes. The amplifier refuses the file as an invalid BCD file - a 302 to the page that says so - and
-//works again (verified on the device on 2026-11-24). Sent once and never retried; the answer is read for its status
-//and Location only, the body is drained. Its state cannot be read: the page is the same hung or healthy
+//text file of a few bytes. The amplifier takes the file with a 302 to one of two pages and works again: the page of an
+//invalid BCD file (verified on the device on 2026-11-24) or its start page /1000/ (the real unlock after the outage of
+//2026-11-30, HAS-515 - which of the two it answers is not known in advance). Sent once and never retried; the answer
+//is read for its status and Location only, the body is drained. Its state cannot be read: the page is the same hung or
+//healthy
 @Slf4j
 @Component
 public class AmplifierClient {
 
     static final String FORM = "/goform/formPostHandler";
-    static final String SUCCESS_PAGE = "/bl_bcd_error.asp";
+    static final String INVALID_FILE_PAGE = "/bl_bcd_error.asp";
+    static final String START_PAGE = "/1000/";
     static final String FILE_NAME = "unlock.txt";
     static final byte[] FILE = "unlock\n".getBytes(StandardCharsets.US_ASCII);
 
@@ -57,10 +62,15 @@ public class AmplifierClient {
             .exchangeToMono(response -> response.releaseBody().thenReturn(new Answer(
                 response.statusCode().value(), response.headers().asHttpHeaders().getFirst(HttpHeaders.LOCATION))))
             .onErrorMap(AmplifierClient::mapped)
-            .flatMap(answer -> Mono.just(answer)
-                .filter(Answer::unlocked)
-                .switchIfEmpty(Mono.error(() -> refused(answer))))
+            .flatMap(AmplifierClient::judged)
             .then();
+    }
+
+    private static Mono<Answer> judged(final Answer answer) {
+        return Mono.just(answer)
+            .filter(Answer::unlocked)
+            .switchIfEmpty(Mono.error(() -> refused(answer)))
+            .doOnNext(unlocked -> log.info("The amplifier took the file with a redirect to {}", unlocked.location()));
     }
 
     private static MultiValueMap<String, HttpEntity<?>> form() {
@@ -106,11 +116,25 @@ public class AmplifierClient {
         return false;
     }
 
-    //the status and the Location of the answer - the success is the redirect to the page of an invalid BCD file
+    //the status and the Location of the answer - the success is a redirect to the page of an invalid BCD file or to the
+    //start page; the Location comes absolute (http://<address>/1000/) or as a path, so only its path is judged
     record Answer(int status, String location) {
 
         boolean unlocked() {
-            return status == HttpStatus.FOUND.value() && location != null && location.endsWith(SUCCESS_PAGE);
+            return status == HttpStatus.FOUND.value() && location != null && takenAt(path(location));
+        }
+
+        private static boolean takenAt(final String path) {
+            return path.endsWith(INVALID_FILE_PAGE) || path.equals(START_PAGE);
+        }
+
+        private static String path(final String location) {
+            try {
+                final String path = new URI(location).getPath();
+                return path == null ? "" : path;
+            } catch (URISyntaxException e) {
+                return "";
+            }
         }
     }
 }

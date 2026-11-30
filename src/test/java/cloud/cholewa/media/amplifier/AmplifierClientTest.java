@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-//HAS-515: one POST of the firmware form, the redirect to the page of an invalid BCD file is the success. Against a
-//MockWebServer - never the amplifier of the house
+//HAS-515: one POST of the firmware form, the redirect to the page of an invalid BCD file or to the start page is the
+//success. Against a MockWebServer - never the amplifier of the house
 class AmplifierClientTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(1);
@@ -64,6 +64,35 @@ class AmplifierClientTest {
             .contains("Content-Type: text/plain")
             .contains("name=\"appFirmwareFile\"")
             .contains("Upload");
+    }
+
+    //the real unlock of 2026-11-30: the amplifier answered with its start page, absolute, and worked again
+    @Test
+    void should_unlock_on_the_redirect_to_the_start_page() {
+        server.enqueue(redirect("http://192.0.2.1/1000/"));
+
+        client.unlock().as(StepVerifier::create).verifyComplete();
+    }
+
+    @Test
+    void should_unlock_on_an_absolute_redirect_to_the_page_of_an_invalid_file() {
+        server.enqueue(redirect("http://192.0.2.1/1000/firmware_update/bl_bcd_error.asp"));
+
+        client.unlock().as(StepVerifier::create).verifyComplete();
+    }
+
+    @Test
+    void should_be_refused_on_a_redirect_below_the_start_page() {
+        server.enqueue(redirect("http://192.0.2.1/1000/firmware_update/"));
+
+        client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
+    }
+
+    @Test
+    void should_be_refused_on_a_location_that_is_not_an_address() {
+        server.enqueue(redirect("http://192.0.2.1/1000/ bl_bcd_error.asp"));
+
+        client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
     }
 
     //sent once: nothing is repeated, whatever the answer
