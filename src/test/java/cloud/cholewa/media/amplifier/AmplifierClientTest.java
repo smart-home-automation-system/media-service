@@ -11,6 +11,8 @@ import mockwebserver3.SocketEffect;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.test.StepVerifier;
@@ -66,31 +68,23 @@ class AmplifierClientTest {
             .contains("Upload");
     }
 
-    //the real unlock of 2026-11-30: the amplifier answered with its start page, absolute, and worked again
-    @Test
-    void should_unlock_on_the_redirect_to_the_start_page() {
-        server.enqueue(redirect("http://192.0.2.1/1000/"));
+    //the start page, absolute, is the real unlock of 2026-11-30 - the amplifier worked again; the Location comes
+    //absolute or as a path, only its path is judged
+    @ParameterizedTest
+    @ValueSource(strings = {"http://192.0.2.1/1000/", "/1000/",
+        "http://192.0.2.1/1000/firmware_update/bl_bcd_error.asp"})
+    void should_unlock_on_a_redirect_to_the_start_or_the_invalid_file_page(final String location) {
+        server.enqueue(redirect(location));
 
         client.unlock().as(StepVerifier::create).verifyComplete();
     }
 
-    @Test
-    void should_unlock_on_an_absolute_redirect_to_the_page_of_an_invalid_file() {
-        server.enqueue(redirect("http://192.0.2.1/1000/firmware_update/bl_bcd_error.asp"));
-
-        client.unlock().as(StepVerifier::create).verifyComplete();
-    }
-
-    @Test
-    void should_be_refused_on_a_redirect_below_the_start_page() {
-        server.enqueue(redirect("http://192.0.2.1/1000/firmware_update/"));
-
-        client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
-    }
-
-    @Test
-    void should_be_refused_on_a_location_that_is_not_an_address() {
-        server.enqueue(redirect("http://192.0.2.1/1000/ bl_bcd_error.asp"));
+    //a page below the start page, a Location that is not a URI, any other page
+    @ParameterizedTest
+    @ValueSource(strings = {"http://192.0.2.1/1000/firmware_update/", "http://192.0.2.1/1000/ bl_bcd_error.asp",
+        "/bl_index.asp"})
+    void should_be_refused_on_a_redirect_elsewhere(final String location) {
+        server.enqueue(redirect(location));
 
         client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
     }
@@ -112,13 +106,6 @@ class AmplifierClientTest {
         client.unlock().as(StepVerifier::create)
             .expectErrorSatisfies(e -> assertThat(((AmplifierException) e).getError()).isEqualTo(AmplifierError.AMPLIFIER_REFUSED))
             .verify();
-    }
-
-    @Test
-    void should_be_refused_on_a_redirect_elsewhere() {
-        server.enqueue(redirect("/bl_index.asp"));
-
-        client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
     }
 
     @Test
