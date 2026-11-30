@@ -34,7 +34,7 @@ household granted `amplifier_unlock` in the dashboard - presses a button on the 
 - No database and no broker - the service is stateless.
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
-- Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.26.0 (the household
+- Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.27.0 (the household
   profiles).
 
 ## API

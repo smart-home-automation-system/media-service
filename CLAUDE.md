@@ -29,7 +29,7 @@ IntelliJ.
 - Calls: the amplifier on the LAN over HTTP (`media.amplifier.address`, from the manifest of deployment-tools) and
   `database-service` for the household profiles (`GET /home/household/profiles` over k8s DNS, `internal.service.database`).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
-  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.26.0 (`HouseholdProfile`).
+  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.27.0 (`HouseholdProfile`).
 - Database: none. Broker: none - no RabbitMQ starter, so no `NotificationPublisher` and nothing of the move of the
   RabbitMQ support in Boot 4.2 applies here.
 - Integrates with hardware: the amplifier (GoAhead-Webs, HTTP/1.0, port 80) - described in deployment-tools, its address
