@@ -29,7 +29,7 @@ IntelliJ.
 - Calls: the amplifier on the LAN over HTTP (`media.amplifier.address`, from the manifest of deployment-tools) and
   `database-service` for the household profiles (`GET /home/household/profiles` over k8s DNS, `internal.service.database`).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
-  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.26.0 (`HouseholdProfile`).
+  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.27.0 (`HouseholdProfile`).
 - Database: none. Broker: none - no RabbitMQ starter, so no `NotificationPublisher` and nothing of the move of the
   RabbitMQ support in Boot 4.2 applies here.
 - Integrates with hardware: the amplifier (GoAhead-Webs, HTTP/1.0, port 80) - described in deployment-tools, its address
@@ -49,11 +49,14 @@ IntelliJ.
 - **The unlock** (`POST /amplifier/unlock?source=dashboard&member=`, package `amplifier`) - what is easy to break:
   - **One POST of the firmware form**, `/goform/formPostHandler`, `multipart/form-data`: the file part `appFirmware`
     (`unlock.txt`, `text/plain`, 7 bytes) and the field `appFirmwareFile=Upload` (`AmplifierClient`). **The success is a
-    302 whose Location ends with `/bl_bcd_error.asp`** ("The file is an invalid BCD file" - verified on the device on
-    2026-11-24, answered in 1.2 s): 202. Any other answer, a redirect elsewhere, a 302 without a Location, a socket
-    closed after the connection - `502 AMPLIFIER_REFUSED`; no connection - `503 AMPLIFIER_UNAVAILABLE` (nothing was
-    sent); no answer within `media.amplifier.timeout` - `504 AMPLIFIER_TIMEOUT` (it may have been taken). Sending the
-    file again is harmless, so a refusal may be pressed again.
+    302 to one of two pages**, judged by the path of the Location (it comes absolute, `http://<address>/1000/`, or as a
+    path): a path ending with `/bl_bcd_error.asp` ("The file is an invalid BCD file" - verified on the device on
+    2026-11-24, answered in 1.2 s) or exactly `/1000/`, the start page (the first real unlock after the outage of
+    2026-11-30 - answered in 1.16 s, the amplifier worked again, while 0.3.0 still answered 502). Which of the two the
+    amplifier answers is not known in advance; the page is logged at INFO. 202. Any other answer, a redirect elsewhere,
+    a 302 without a Location, a socket closed after the connection - `502 AMPLIFIER_REFUSED`; no connection -
+    `503 AMPLIFIER_UNAVAILABLE` (nothing was sent); no answer within `media.amplifier.timeout` - `504 AMPLIFIER_TIMEOUT`
+    (it may have been taken). Sending the file again is harmless, so a refusal may be pressed again.
   - **Redirects are not followed** - the redirect is the answer (`followRedirect(false)` on the client of the amplifier,
     `WebClientConfig`). That client opens a new connection per unlock (`HttpClient.newConnection()`): the amplifier
     speaks HTTP/1.0 and closes after every answer. Its connect timeout and response timeout are both
@@ -72,7 +75,7 @@ IntelliJ.
     media-service) - three copies stay where they are (the rule of `cholewa-commons`).
   - **The codes are an enum** (`AmplifierError`), the names pinned by `AmplifierErrorTest` - the dashboard words each of
     them (HAS-517); a rename is made together with the dashboard. Every unlock is an INFO line with the member, the
-    source and the outcome.
+    source and the outcome; a file the amplifier took adds an INFO line with the page of its redirect.
 - **Stateless** apart from the guard of one unlock: the Deployment may roll (`RollingUpdate`) - a rollout can, for a few
   seconds, have two pods each with a guard of its own; two presses at once are harmless.
 - **`MediaServiceApplicationTest` pins the cluster ports, the probe groups and the exposure** - a 404 on the readiness

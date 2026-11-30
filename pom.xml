@@ -48,7 +48,7 @@
 
 		<!--  internal dependencies versions-->
 		<cholewa-commons.version>2.0.0</cholewa-commons.version>
-		<smart-home-sdk.version>1.26.0</smart-home-sdk.version>
+		<smart-home-sdk.version>1.27.0</smart-home-sdk.version>
 
 		<!--  plugins versions - the plugins the Boot parent manages carry no version of their own (owner, 2026-11-24)-->
 		<tidy-maven-plugin.version>1.5.0</tidy-maven-plugin.version>

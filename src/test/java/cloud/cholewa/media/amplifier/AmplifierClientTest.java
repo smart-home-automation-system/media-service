@@ -11,6 +11,8 @@ import mockwebserver3.SocketEffect;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.test.StepVerifier;
@@ -22,8 +24,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-//HAS-515: one POST of the firmware form, the redirect to the page of an invalid BCD file is the success. Against a
-//MockWebServer - never the amplifier of the house
+//HAS-515: one POST of the firmware form, the redirect to the page of an invalid BCD file or to the start page is the
+//success. Against a MockWebServer - never the amplifier of the house
 class AmplifierClientTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(1);
@@ -66,6 +68,27 @@ class AmplifierClientTest {
             .contains("Upload");
     }
 
+    //the start page, absolute, is the real unlock of 2026-11-30 - the amplifier worked again; the Location comes
+    //absolute or as a path, only its path is judged
+    @ParameterizedTest
+    @ValueSource(strings = {"http://192.0.2.1/1000/", "/1000/",
+        "http://192.0.2.1/1000/firmware_update/bl_bcd_error.asp"})
+    void should_unlock_on_a_redirect_to_the_start_or_the_invalid_file_page(final String location) {
+        server.enqueue(redirect(location));
+
+        client.unlock().as(StepVerifier::create).verifyComplete();
+    }
+
+    //a page below the start page, a Location that is not a URI, any other page
+    @ParameterizedTest
+    @ValueSource(strings = {"http://192.0.2.1/1000/firmware_update/", "http://192.0.2.1/1000/ bl_bcd_error.asp",
+        "/bl_index.asp"})
+    void should_be_refused_on_a_redirect_elsewhere(final String location) {
+        server.enqueue(redirect(location));
+
+        client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
+    }
+
     //sent once: nothing is repeated, whatever the answer
     @Test
     void should_send_the_file_once() {
@@ -83,13 +106,6 @@ class AmplifierClientTest {
         client.unlock().as(StepVerifier::create)
             .expectErrorSatisfies(e -> assertThat(((AmplifierException) e).getError()).isEqualTo(AmplifierError.AMPLIFIER_REFUSED))
             .verify();
-    }
-
-    @Test
-    void should_be_refused_on_a_redirect_elsewhere() {
-        server.enqueue(redirect("/bl_index.asp"));
-
-        client.unlock().as(StepVerifier::create).verifyError(AmplifierException.Refused.class);
     }
 
     @Test

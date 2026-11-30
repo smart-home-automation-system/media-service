@@ -34,7 +34,7 @@ household granted `amplifier_unlock` in the dashboard - presses a button on the 
 - No database and no broker - the service is stateless.
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
-- Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.26.0 (the household
+- Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.27.0 (the household
   profiles).
 
 ## API
@@ -45,8 +45,9 @@ household granted `amplifier_unlock` in the dashboard - presses a button on the 
 
 The unlock (HAS-515) sends one `POST /goform/formPostHandler` to the web page of the amplifier - a `multipart/form-data`
 form with a text file of a few bytes as the part `appFirmware` (`unlock.txt`) and the field `appFirmwareFile=Upload`.
-The amplifier refuses the file as an invalid BCD file, answers `302` to `.../bl_bcd_error.asp`, and works again. The
-call is **sent once and never retried**, and only **one at a time**.
+The amplifier takes the file with a `302` to one of two pages and works again: `.../bl_bcd_error.asp` (an invalid BCD
+file) or its start page `/1000/` - which of the two is not known in advance, both are the success. The call is
+**sent once and never retried**, and only **one at a time**.
 
 **The state of the amplifier cannot be read**: its page redirects to the same `bl_index.asp` hung or healthy, and only
 port 80 is open. The answer of the unlock is the only outcome - do not build a status or a detection on the amplifier.
@@ -60,14 +61,15 @@ behind the gateway is authenticated. `source` is `dashboard`.
 |---|---|---|
 | `400` | `UNKNOWN_MEMBER` | no switched-on member of that name |
 | `409` | `UNLOCK_IN_PROGRESS` | another unlock is on its way to the amplifier |
-| `502` | `AMPLIFIER_REFUSED` | the amplifier answered anything but the redirect, or closed the connection |
+| `502` | `AMPLIFIER_REFUSED` | the amplifier answered anything but one of the two redirects, or closed the connection |
 | `503` | `AMPLIFIER_UNAVAILABLE` | no connection to the amplifier - nothing was sent |
 | `503` | `REGISTRY_UNAVAILABLE` | the household profiles could not be read |
 | `504` | `AMPLIFIER_TIMEOUT` | no answer within `media.amplifier.timeout` - the file may have been taken |
 
 Every refusal above carries its `code` in the error contract of `cholewa-commons`; a malformed request - no `member`,
 one longer than 50 characters, or a `source` other than `dashboard` - is a `400` of the validation without a code.
-Every unlock is one INFO line with the member, the source and the outcome.
+Every unlock is one INFO line with the member, the source and the outcome; a file the amplifier took adds one INFO line
+with the page of its redirect.
 
 ## Configuration
 
