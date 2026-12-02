@@ -6,15 +6,16 @@ administrator or a member with the permission `amplifier_unlock` presses a butto
 Scaffolded in HAS-514 from `water-service` (the `new-service` skill); the unlock is HAS-515, the route of the gateway
 HAS-516, the button HAS-517. Its second job, epic HAS-531, is the televisions: the LG of the bedroom at the treadmill
 (read, and from later tasks switched with the treadmill) and the Samsung of sanctum (read only). HAS-533 added the client
-of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one reading each; nothing calls them yet, the
-state tracking (HAS-534) and the commands come next.
+of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one reading each; HAS-534 the database and the
+tracker that reads both every 30 s and stores their state and sessions. The usage reads (HAS-535) and the commands
+(HAS-537) come next.
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533) and the reader of the Samsung (HAS-542), and reviews them in IntelliJ.
+(HAS-533), the reader of the Samsung (HAS-542) and the state tracking (HAS-534), and reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -35,7 +36,10 @@ review - the owner had Claude scaffold the service (HAS-514), implement the unlo
   over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
   required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`).
-- Database: none. Broker: none - no RabbitMQ starter, so no `NotificationPublisher` and nothing of the move of the
+- Database: `home-automation-media` (since HAS-534, owned by `doadmin` - the user of the services was granted
+  `USAGE, CREATE` on `public`), pool **2** of the 47 connections of the managed database (`database.pool.max-size`,
+  pinned by `MediaServiceApplicationTest`), migrations by Flyway (`spring.flyway.url` from the secret `database`, key
+  `flyway-url-media`). Broker: none - no RabbitMQ starter, so no `NotificationPublisher` and nothing of the move of the
   RabbitMQ support in Boot 4.2 applies here.
 - Integrates with hardware: the amplifier (GoAhead-Webs, HTTP/1.0, port 80), the LG webOS television of the bedroom
   (SSAP over TLS, port 3001) and the Samsung Tizen television of sanctum (REST, port 8001) - described in deployment-tools
@@ -43,12 +47,15 @@ review - the owner had Claude scaffold the service (HAS-514), implement the unlo
 
 ## Build & run
 
-- Build + tests: `mvn verify` - no Docker needed; the tests call a `MockWebServer`, never the amplifier or a television
-  (the LG is a `MockWebServer` over TLS with an `okhttp-tls` certificate, upgraded to a WebSocket; the Samsung a plain one).
+- Build + tests: `mvn verify` - **needs a running Docker** since HAS-534: `TelevisionStateRepositoryTest` runs the SQL of
+  the state against a PostgreSQL in Testcontainers (PostgreSQL only - `ON CONFLICT`, a partial unique index). The other
+  tests call a `MockWebServer`, never the amplifier or a television (the LG is a `MockWebServer` over TLS with an
+  `okhttp-tls` certificate, upgraded to a WebSocket; the Samsung a plain one).
 - Local run: `home,local` Spring profiles, port `6018` (Actuator `8018`); in-cluster port `6200`, Actuator `8200`.
-  Needs `amplifier-address`, `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key` and
-  `television-sanctum-address` (all mandatory, no default) and database-service on 6005 - **a local unlock reaches the
-  real amplifier**.
+  Needs `amplifier-address`, `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`,
+  `television-sanctum-address` and `database-password` (all mandatory, no default), the other `database-*` variables
+  and database-service on 6005 - **a local unlock reaches the real amplifier, and a local run writes the production
+  database**: rehearse a migration on a throwaway PostgreSQL that speaks SSL, never by a local run.
 - Spring Boot **4.2.0**, logbook 4.2.0; own libraries on the latest releases, as the org rule asks of every service
   task. The plugins the Boot parent manages carry no version of their own; `tidy-maven-plugin` keeps its property.
 
@@ -93,7 +100,7 @@ review - the owner had Claude scaffold the service (HAS-514), implement the unlo
   `Television.toString()` leaves the client key out - it is logged with every WARN.
   - **`TelevisionReader`** - one reading of a television (`ON` with the input, `OFF`, `FAILED`), never an error; the LG
     implements it (`TelevisionClient`) and the Samsung (`SamsungTelevisionReader`), each reading only the televisions of
-    its vendor. **`FAILED` is unknown, never off** - HAS-534 changes nothing on it.
+    its vendor. **`FAILED` is unknown, never off** - the tracker changes nothing on it.
   - **`SamsungTelevisionReader`** (HAS-542): one `GET /api/v2/` per reading through a client of the injected builder (a
     new connection per reading, the connect timeout the timeout of the reading), no pairing and no command. Its
     `device.PowerState` `on` is `ON` (no input - the Samsung is only read), `standby` is `OFF`. **The Samsung answers in
@@ -121,9 +128,32 @@ review - the owner had Claude scaffold the service (HAS-514), implement the unlo
   - **`LgRegistration`** holds the signed manifest of the open-source clients (`com.lge.test`, aiopylgtv /
     LGWebOSRemote) to the letter - the signature covers its `signed` part, its Cyrillic and Korean names included
     (pinned by `TelevisionClientTest`). The service never pairs: a new key comes from `lg-probe.js` of deployment-tools.
-- **Stateless** apart from the guard of one unlock: the Deployment may roll (`RollingUpdate`) - a rollout can, for a few
-  seconds, have two pods each with a guard of its own; two presses at once are harmless.
+- **The state tracking** (package `tracking`, HAS-534, `V1`):
+  - **`TelevisionTracker`** - every 30 s (`initialDelay` 10 s) inside `ScheduledPass.bounded` with a limit of 25 s, "now"
+    read when a reading came; every television of `media.televisions[]` read through the reader of its vendor, all at
+    once, each with its own `onErrorResume` - one that hangs until its timeout never holds the other. **A timeout of a
+    television must be below the limit of 25 s** (refused at the start, like a television without a reader or two
+    readers of one vendor): an LG in standby is read off only once its timeout ran out, so a longer one would be cut
+    every pass. **A `FAILED` reading changes nothing**, not even `last_checked_at`. A failed write is a WARN at the first
+    failure of a television, an INFO when its writes work again. Session starts and ends are INFO lines.
+  - **The database is the state** - nothing in memory, so a restart within the gap continues the open session.
+    `television_state`: one row a television (by its `id` in the list), `powered` and `changed_at` moved only on a
+    change, `last_checked_at` with every reading that answered. `television_session`: `started_at`, `last_seen_at`,
+    `ended_at` (`NULL` while it lasts; a partial unique index keeps one open session a television).
+  - **`TelevisionSessions`** decides, without a database: on starts a session or moves `last_seen_at`; off ends it at
+    that reading; **a gap of more than 5 minutes** since `last_seen_at` ends the open session at its `last_seen_at` (and a
+    television still on starts a new one).
+  - What a reader of the sessions (HAS-535) has to know: **an open session whose `last_seen_at` is older than the gap is
+    not known to go on** - a Samsung without power reads `FAILED` and its session stays open until it answers again;
+    end it at `last_seen_at`. **One LG reading that timed out ends a session** (no connection is off) - a Wi-Fi hiccup
+    splits it in two. The times are the local time of the house (`LocalDateTime`, the project convention), so a session
+    across the change of the clocks is split (spring) or has times out of order (autumn) - no `CHECK` on their order.
+  - `SchedulingConfig` under `@Profile("!test")`, Flyway off in `test`: a context test never reads a television nor
+    writes a database.
+- **Recreate, never rolled** (since HAS-534): the tracker writes the database, so two pods would race on the open
+  session. The guard of one unlock lives in the pod.
 - **`MediaServiceApplicationTest` pins the cluster ports, the probe groups and the exposure** - a 404 on the readiness
-  path crash-loops the pod - the required address of the amplifier and the full sampling of the traces.
+  path crash-loops the pod - the required address of the amplifier, the required password of the database, the pool of
+  2, nothing scheduled under `test` and the full sampling of the traces.
 - **Surefire activates the `test` profile for every class** (`spring.profiles.active` in the pom); the `includes`
   match only `**/*Test.java` and `**/*IT.java` - a class named `...Tests` silently stops running.
