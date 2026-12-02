@@ -23,12 +23,31 @@ media:
   amplifier:
     address: ${amplifier-address}
     timeout: PT5S
+  # the televisions of the house (epic HAS-531) - a list, not the device registry; a television is told apart by its
+  # vendor and its room. The LG of the bedroom, at the treadmill (HAS-533): its address and the SHA-256 of its
+  # self-signed certificate from the manifest of deployment-tools, the client key of its pairing from the secret `media`
+  # (key television-client-key) - none of them has a default, and none is ever in this public repository. The timeout of
+  # one reading includes the connection (a bare number is seconds, 1 - 30 s)
+  televisions:
+    - id: 1
+      vendor: lg
+      room: bedroom
+      address: ${television-bedroom-address}
+      fingerprint: ${television-bedroom-fingerprint}
+      client-key: ${television-client-key}
+      timeout: PT5S
 
 cholewa:
   # refuses the start before the first bean when one of these has no value (cholewa-commons >= 1.9.0)
   required-properties:
     - property: media.amplifier.address
       variable: amplifier-address
+    - property: media.televisions[0].address
+      variable: television-bedroom-address
+    - property: media.televisions[0].fingerprint
+      variable: television-bedroom-fingerprint
+    - property: media.televisions[0].client-key
+      variable: television-client-key
 
 server:
   port: 6200
@@ -103,6 +122,14 @@ internal:
 media:
   amplifier:
     address: localhost:1
+  televisions:
+    - id: 1
+      vendor: lg
+      room: bedroom
+      address: localhost:1
+      fingerprint: 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF
+      client-key: test-client-key
+      timeout: PT5S
 
 logbook:
   format:

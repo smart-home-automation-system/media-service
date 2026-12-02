@@ -4,14 +4,16 @@ The audio and video equipment of the house (owner, 2026-11-24): the place for wh
 job, epic HAS-508, is the unlock of the Harman Kardon amplifier, which hangs after every loss of the grid - the
 administrator or a member with the permission `amplifier_unlock` presses a button on the media page of the dashboard.
 Scaffolded in HAS-514 from `water-service` (the `new-service` skill); the unlock is HAS-515, the route of the gateway
-HAS-516, the button HAS-517.
+HAS-516, the button HAS-517. Its second job, epic HAS-531, is the televisions: the LG of the bedroom at the treadmill
+(read, and from later tasks switched with the treadmill) and the Samsung of sanctum (read only, HAS-542). HAS-533 added
+the client of the LG over SSAP - one reading; nothing calls it yet, the state tracking and the commands come next.
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
-review - the owner had Claude scaffold the service (HAS-514) and implement the unlock (HAS-515), and reviews them in
-IntelliJ.
+review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515) and the client of the
+television (HAS-533), and reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -27,20 +29,23 @@ IntelliJ.
 
 - Is called by: through `api-gateway-service` (`/home/media/**`, from HAS-516) - the dashboard (HAS-517).
 - Calls: the amplifier on the LAN over HTTP (`media.amplifier.address`, from the manifest of deployment-tools) and
-  `database-service` for the household profiles (`GET /home/household/profiles` over k8s DNS, `internal.service.database`).
+  `database-service` for the household profiles (`GET /home/household/profiles` over k8s DNS, `internal.service.database`);
+  the LG television over SSAP (`wss://<address>:3001/`, `media.televisions[]`, from HAS-533).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
-  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.27.0 (`HouseholdProfile`).
+  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`).
 - Database: none. Broker: none - no RabbitMQ starter, so no `NotificationPublisher` and nothing of the move of the
   RabbitMQ support in Boot 4.2 applies here.
-- Integrates with hardware: the amplifier (GoAhead-Webs, HTTP/1.0, port 80) - described in deployment-tools, its address
-  never in this public repository.
+- Integrates with hardware: the amplifier (GoAhead-Webs, HTTP/1.0, port 80) and the LG webOS television of the bedroom
+  (SSAP over TLS, port 3001) - described in deployment-tools (`scripts/media/`), their addresses, the fingerprint of the
+  television and its client key never in this public repository.
 
 ## Build & run
 
-- Build + tests: `mvn verify` - no Docker needed; the tests call a `MockWebServer`, never the amplifier.
+- Build + tests: `mvn verify` - no Docker needed; the tests call a `MockWebServer`, never the amplifier or the television
+  (the television is a `MockWebServer` over TLS with an `okhttp-tls` certificate, upgraded to a WebSocket).
 - Local run: `home,local` Spring profiles, port `6018` (Actuator `8018`); in-cluster port `6200`, Actuator `8200`.
-  Needs `amplifier-address` (mandatory, no default) and database-service on 6005 - **a local unlock reaches the real
-  amplifier**.
+  Needs `amplifier-address`, `television-bedroom-address`, `television-bedroom-fingerprint` and `television-client-key`
+  (all mandatory, no default) and database-service on 6005 - **a local unlock reaches the real amplifier**.
 - Spring Boot **4.2.0**, logbook 4.2.0; own libraries on the latest releases, as the org rule asks of every service
   task. The plugins the Boot parent manages carry no version of their own; `tidy-maven-plugin` keeps its property.
 
@@ -76,6 +81,31 @@ IntelliJ.
   - **The codes are an enum** (`AmplifierError`), the names pinned by `AmplifierErrorTest` - the dashboard words each of
     them (HAS-517); a rename is made together with the dashboard. Every unlock is an INFO line with the member, the
     source and the outcome; a file the amplifier took adds an INFO line with the page of its redirect.
+- **The televisions** (`media.televisions[]`, package `television`, epic HAS-531) - a list of validated records, not the
+  device registry: `id`, `vendor`, `room` (a television is told apart by its vendor and its room and has no name of its
+  own - owner, 2026-11-28), `address` (host, optional port), for an `lg` also `fingerprint` and `client-key`, `timeout`
+  (1 - 30 s, a bare number is seconds). The address, the fingerprint and the key are required properties, never
+  defaulted (`television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key` from the secret
+  `media`). `Television.toString()` leaves the client key out - it is logged with every WARN.
+  - **`TelevisionReader`** - one reading of a television (`ON` with the input, `OFF`, `FAILED`), never an error; the LG
+    implements it now (`TelevisionClient`), the Samsung of HAS-542 next.
+  - **`TelevisionClient`** (LG, SSAP over `ReactorNettyWebSocketClient`): one short session per reading on a new
+    connection - TLS trusting exactly the pinned SHA-256 (Netty `FingerprintTrustManagerFactory`), hostname verification
+    dropped (`setEndpointIdentificationAlgorithm("")`; the certificate names `LG_TV_...`, not the address); `register`
+    with the client key, `getPowerState`, while on `getForegroundAppInfo` (`com.webos.app.hdmi2` is `HDMI_2`, the name
+    `switchInput` takes; another application is answered by its id), close. `Active` and `Screen Off` are on; any other
+    state (`Active Standby` in the seconds after `turnOff`) is off and the application is not asked.
+  - **The outcomes are kept apart**: no connection (DEBUG) or no answer within the timeout (INFO) is `OFF` - in standby
+    the television answers nothing (HAS-532); a refused registration (also the pairing prompt answered to a key the
+    television does not know - never waited for), an `error`, `returnValue: false`, a socket closed after connecting, an
+    answer that is not the model, a certificate that is not the pinned one or a refused upgrade is `FAILED` with a WARN,
+    never `OFF`.
+  - **`SsapSession`** matches each answer to its request by the id the television echoes, sends one message after the
+    other and does not wait for the socket to close after the last answer (a television that never answers the close
+    frame does not hold the reading back). It never logs what it sends - the registration carries the client key.
+  - **`LgRegistration`** holds the signed manifest of the open-source clients (`com.lge.test`, aiopylgtv /
+    LGWebOSRemote) to the letter - the signature covers its `signed` part, its Cyrillic and Korean names included
+    (pinned by `TelevisionClientTest`). The service never pairs: a new key comes from `lg-probe.js` of deployment-tools.
 - **Stateless** apart from the guard of one unlock: the Deployment may roll (`RollingUpdate`) - a rollout can, for a few
   seconds, have two pods each with a guard of its own; two presses at once are harmless.
 - **`MediaServiceApplicationTest` pins the cluster ports, the probe groups and the exposure** - a 404 on the readiness

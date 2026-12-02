@@ -42,6 +42,25 @@ class MediaServiceApplicationTest {
         assertThat(environment.getProperty("internal.service.database")).isEqualTo("http://localhost:1");
     }
 
+    //the address, the fingerprint and the client key of the LG have no default: the start is refused without the
+    //variables (HAS-533), and a context test points the television at an address nothing listens on
+    @Test
+    void should_require_what_reaches_the_lg_television() {
+        assertThat(environment.getProperty("cholewa.required-properties[1].property"))
+            .isEqualTo("media.televisions[0].address");
+        assertThat(environment.getProperty("cholewa.required-properties[1].variable"))
+            .isEqualTo("television-bedroom-address");
+        assertThat(environment.getProperty("cholewa.required-properties[2].property"))
+            .isEqualTo("media.televisions[0].fingerprint");
+        assertThat(environment.getProperty("cholewa.required-properties[2].variable"))
+            .isEqualTo("television-bedroom-fingerprint");
+        assertThat(environment.getProperty("cholewa.required-properties[3].property"))
+            .isEqualTo("media.televisions[0].client-key");
+        assertThat(environment.getProperty("cholewa.required-properties[3].variable")).isEqualTo("television-client-key");
+        assertThat(environment.getProperty("media.televisions[0].address")).isEqualTo("localhost:1");
+        assertThat(environment.getProperty("media.televisions[0].timeout")).isEqualTo("PT5S");
+    }
+
     //every trace is kept: the trace in the logs is the only record of a request
     @Test
     void should_sample_every_trace() {
