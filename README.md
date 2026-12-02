@@ -29,13 +29,16 @@
 The audio and video equipment of the house, part of the
 [smart-home-automation-system](https://github.com/smart-home-automation-system). Its first job (epic HAS-508) is the
 unlock of the amplifier: the amplifier hangs after every loss of the grid, and the administrator - or a member of the
-household granted `amplifier_unlock` in the dashboard - presses a button on the media page to bring it back.
+household granted `amplifier_unlock` in the dashboard - presses a button on the media page to bring it back. Its second
+job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill and the Samsung of sanctum. Since HAS-533 the
+service can read the LG over SSAP (on with its input, off, or failed); nothing calls the reading yet - the state
+tracking and the commands come with the next tasks of the epic.
 
 - No database and no broker - the service is stateless.
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
-- Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.27.0 (the household
-  profiles).
+- Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.29.0 (the household
+  profiles, the rooms).
 
 ## API
 
@@ -71,15 +74,35 @@ one longer than 50 characters, or a `source` other than `dashboard` - is a `400`
 Every unlock is one INFO line with the member, the source and the outcome; a file the amplifier took adds one INFO line
 with the page of its redirect.
 
+## The LG television
+
+One short SSAP session per reading (HAS-533): `wss://<address>:3001/` over TLS trusting exactly the pinned SHA-256 of
+the self-signed certificate of the television (hostname verification is off - the certificate names the television,
+not its address), `register` with the stored client key, `ssap://com.webos.service.tvpower/power/getPowerState` and,
+while on, `ssap://com.webos.applicationManager/getForegroundAppInfo` (`com.webos.app.hdmi2` is read as `HDMI_2`),
+then close. The service never pairs - the key comes from the pairing made once with the probe of deployment-tools.
+
+| Reading | When |
+|---|---|
+| `ON` with the input | the power state is `Active` or `Screen Off` |
+| `OFF` | no connection, no answer within the timeout (the television answers nothing in standby), or another power state |
+| `FAILED` (WARN) | a refused registration, an `error` or `returnValue: false`, a socket closed after connecting, an answer that is not the model, a certificate that is not the pinned one |
+
 ## Configuration
 
 | Property | Default | Meaning |
 |---|---|---|
 | `media.amplifier.address` | none - `amplifier-address`, required | the host of the amplifier on the LAN, from the manifest |
 | `media.amplifier.timeout` | `PT5S` | the wait for the connection and for the answer (a bare number is seconds, 1 - 30 s) |
+| `media.televisions[]` | the LG of the bedroom | the televisions: `id`, `vendor` (`lg`), `room`, `address`, `fingerprint`, `client-key`, `timeout` |
+| `media.televisions[0].address` | none - `television-bedroom-address`, required | the host of the LG on the LAN (optional port, 3001 when none) |
+| `media.televisions[0].fingerprint` | none - `television-bedroom-fingerprint`, required | the SHA-256 of its certificate (hex, colons allowed) |
+| `media.televisions[0].client-key` | none - `television-client-key`, required | the key of its pairing, from the secret `media` - never logged |
+| `media.televisions[0].timeout` | `PT5S` | one reading, the connection included (a bare number is seconds, 1 - 30 s) |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
 
-The address never appears in this repository; the service refuses to start without it (`cholewa.required-properties`).
+The addresses, the fingerprint and the client key never appear in this repository; the service refuses to start without
+them (`cholewa.required-properties`).
 
 ## Run locally
 
@@ -87,9 +110,9 @@ The address never appears in this repository; the service refuses to start witho
 mvn verify
 ```
 
-needs no Docker - the tests call a `MockWebServer`, never the amplifier. The `local` Spring profile listens on port
-`6018` (Actuator `8018`) and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`
-and **a local unlock reaches the real amplifier**:
+needs no Docker - the tests call a `MockWebServer`, never the amplifier or the television. The `local` Spring profile listens on port
+`6018` (Actuator `8018`) and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
+`television-bedroom-address`, `television-bedroom-fingerprint` and `television-client-key`, and **a local unlock reaches the real amplifier**:
 
 ```
 java -jar target/media-service-0.0.1-SNAPSHOT.jar --spring.profiles.active=home,local
