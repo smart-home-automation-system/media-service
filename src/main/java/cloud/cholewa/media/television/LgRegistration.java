@@ -15,7 +15,7 @@ final class LgRegistration {
             + "7swl3/qH/BGFG2Hu4RlL48eb3lLKqTt2xKHdCs6Cd4RMfJPYnzgvI4BNrFUKsjkcu+WD4OO2A27Pq1n50cMchmcaXadJhGrOqH5YmHdOCj5NSHzJ"
             + "YrsW0HPlpuAx/ECMeIZYDh6RMqaFM2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQojoa7NQnAtw==";
 
-    private static final String MANIFEST = """
+    private static final String MANIFEST_TEXT = """
         {
           "appVersion": "1.1",
           "manifestVersion": 1,
@@ -45,7 +45,7 @@ final class LgRegistration {
     private final ObjectNode manifest;
 
     LgRegistration(final JsonMapper jsonMapper) {
-        this.manifest = (ObjectNode) jsonMapper.readTree(MANIFEST);
+        this.manifest = (ObjectNode) jsonMapper.readTree(MANIFEST_TEXT);
     }
 
     //a new payload per session - never pairs: PROMPT only names how a pairing would be made, the key decides

@@ -147,8 +147,8 @@ public class TelevisionClient implements TelevisionReader {
         return field.stringValue();
     }
 
-    //the input on screen is the application of that input (com.webos.app.hdmi2 is HDMI_2, as switchInput names it);
-    //any other application is answered by its id
+    //the input on screen is the application of that input - the application of the second HDMI input is read as HDMI_2,
+    //the name switchInput takes; any other application is answered by its id
     static String inputOf(final String appId) {
         final Matcher hdmi = HDMI_APP.matcher(appId);
         return hdmi.matches() ? "HDMI_" + hdmi.group(1) : appId;
