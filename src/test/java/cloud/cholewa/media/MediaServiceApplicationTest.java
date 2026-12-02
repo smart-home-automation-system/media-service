@@ -61,6 +61,17 @@ class MediaServiceApplicationTest {
         assertThat(environment.getProperty("media.televisions[0].timeout")).isEqualTo("PT5S");
     }
 
+    //the Samsung of the sanctum needs its address alone - no default, the start is refused without it (HAS-542)
+    @Test
+    void should_require_the_address_of_the_samsung_television() {
+        assertThat(environment.getProperty("cholewa.required-properties[4].property"))
+            .isEqualTo("media.televisions[1].address");
+        assertThat(environment.getProperty("cholewa.required-properties[4].variable"))
+            .isEqualTo("television-sanctum-address");
+        assertThat(environment.getProperty("media.televisions[1].vendor")).isEqualTo("samsung");
+        assertThat(environment.getProperty("media.televisions[1].address")).isEqualTo("localhost:1");
+    }
+
     //every trace is kept: the trace in the logs is the only record of a request
     @Test
     void should_sample_every_trace() {

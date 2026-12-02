@@ -36,6 +36,13 @@ media:
       fingerprint: ${television-bedroom-fingerprint}
       client-key: ${television-client-key}
       timeout: PT5S
+    # the Samsung of the sanctum (HAS-542), only read: its REST API answers without pairing, so no fingerprint and no
+    # key - the address alone, from the manifest of deployment-tools (no default, never in this public repository)
+    - id: 2
+      vendor: samsung
+      room: sanctum
+      address: ${television-sanctum-address}
+      timeout: PT5S
 
 cholewa:
   # refuses the start before the first bean when one of these has no value (cholewa-commons >= 1.9.0)
@@ -48,6 +55,8 @@ cholewa:
       variable: television-bedroom-fingerprint
     - property: media.televisions[0].client-key
       variable: television-client-key
+    - property: media.televisions[1].address
+      variable: television-sanctum-address
 
 server:
   port: 6200
@@ -129,6 +138,11 @@ media:
       address: localhost:1
       fingerprint: 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF
       client-key: test-client-key
+      timeout: PT5S
+    - id: 2
+      vendor: samsung
+      room: sanctum
+      address: localhost:1
       timeout: PT5S
 
 logbook:

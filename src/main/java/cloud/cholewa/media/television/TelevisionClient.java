@@ -4,7 +4,6 @@ import cloud.cholewa.media.config.TelevisionProperties;
 import cloud.cholewa.media.config.TelevisionProperties.Television;
 import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
 import io.netty.channel.ChannelOption;
-import io.netty.channel.ConnectTimeoutException;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.util.FingerprintTrustManagerFactory;
@@ -21,11 +20,7 @@ import tools.jackson.databind.JsonNode;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
-import java.net.ConnectException;
-import java.net.NoRouteToHostException;
 import java.net.URI;
-import java.net.UnknownHostException;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
@@ -53,8 +48,6 @@ public class TelevisionClient implements TelevisionReader {
     static final Set<String> ON_STATES = Set.of("Active", "Screen Off");
 
     private static final Pattern HDMI_APP = Pattern.compile("com\\.webos\\.app\\.hdmi(\\d+)");
-    private static final List<Class<? extends Throwable>> NO_CONNECTION = List.of(
-        ConnectException.class, ConnectTimeoutException.class, NoRouteToHostException.class, UnknownHostException.class);
 
     private final JsonMapper jsonMapper;
     private final LgRegistration registration;
@@ -169,22 +162,12 @@ public class TelevisionClient implements TelevisionReader {
             log.debug("{} could not be reached in time - read as off", television);
             return TelevisionReading.off();
         }
-        if (causedBy(failure, NO_CONNECTION)) {
+        if (NoConnection.causedBy(failure)) {
             log.debug("{} could not be reached - read as off: {}", television, failure.toString());
             return TelevisionReading.off();
         }
         log.warn("{} could not be read: {}", television, failure.toString());
         return TelevisionReading.failed();
-    }
-
-    private static boolean causedBy(final Throwable failure, final List<Class<? extends Throwable>> types) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            final Throwable current = cause;
-            if (types.stream().anyMatch(type -> type.isInstance(current))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     //the address is a host with an optional port; without one the SSAP port of TLS
