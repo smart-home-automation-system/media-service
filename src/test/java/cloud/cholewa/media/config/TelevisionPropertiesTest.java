@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 //HAS-533: the televisions are a list of validated records; an LG needs its fingerprint and its client key; the timeout
 //is a bare number of seconds, never milliseconds, between 1 and 30 s
@@ -93,6 +94,29 @@ class TelevisionPropertiesTest {
     @ValueSource(strings = {"C5:BB", "sha256:C5BB30413DDFFC8FFC6268AD22779E5A4B0225A43438D5943160C6400C977F4F"})
     void should_refuse_a_fingerprint_that_is_not_sha_256(final String fingerprint) {
         assertThat(validator.validate(bind(Map.of("media.televisions[0].fingerprint", fingerprint)))).isNotEmpty();
+    }
+
+    //HAS-542: a Samsung is read without pairing - its address alone, no fingerprint and no client key
+    @Test
+    void should_bind_the_samsung_of_the_sanctum_without_a_fingerprint_or_a_key() {
+        final TelevisionProperties samsung = new Binder(new MapConfigurationPropertySource(Map.of(
+            "media.televisions[0].id", "2",
+            "media.televisions[0].vendor", "samsung",
+            "media.televisions[0].room", "sanctum",
+            "media.televisions[0].address", "192.0.2.16",
+            "media.televisions[0].timeout", "5")))
+            .bind("media", TelevisionProperties.class).get();
+
+        assertThat(samsung.televisions()).extracting(Television::vendor, Television::room, Television::fingerprint)
+            .containsExactly(tuple(TelevisionVendor.SAMSUNG, RoomName.SANCTUM, null));
+        assertThat(validator.validate(samsung)).isEmpty();
+    }
+
+    @Test
+    void should_refuse_a_samsung_without_its_address() {
+        assertThat(validator.validate(bind(Map.of(
+            "media.televisions[0].vendor", "samsung",
+            "media.televisions[0].address", " ")))).isNotEmpty();
     }
 
     @Test

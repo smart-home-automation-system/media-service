@@ -30,12 +30,13 @@ public record TelevisionProperties(
 ) {
 
     /**
-     * One television. {@code address} - its host on the LAN with an optional port (the SSAP port 3001 of an LG when none
-     * is given), from the manifest of deployment-tools; no default and never in this public repository.
-     * {@code fingerprint} - the SHA-256 of its self-signed certificate (hex, colons allowed), pinned instead of a chain of
-     * trust. {@code clientKey} - the key the LG handed out at its pairing, from the secret {@code media} (key
-     * {@code television-client-key}); never logged. {@code timeout} - how long one reading waits, the connection
-     * included (a bare number is seconds, 1 - 30 s); a session took about 0.3 s on 2026-12-01.
+     * One television. {@code address} - its host on the LAN with an optional port (the SSAP port 3001 of an LG, the REST
+     * port 8001 of a Samsung when none is given), from the manifest of deployment-tools; no default and never in this
+     * public repository. {@code fingerprint} - of an LG, the SHA-256 of its self-signed certificate (hex, colons
+     * allowed), pinned instead of a chain of trust. {@code clientKey} - of an LG, the key it handed out at its pairing,
+     * from the secret {@code media} (key {@code television-client-key}); never logged. A Samsung needs neither - it is
+     * read without pairing (HAS-532). {@code timeout} - how long one reading waits, the connection included (a bare number
+     * is seconds, 1 - 30 s); an LG session took about 0.3 s on 2026-12-01, a Samsung answered in about 8 ms.
      */
     public record Television(
         @Positive int id,
@@ -60,7 +61,8 @@ public record TelevisionProperties(
         }
     }
 
+    //an LG is read (and later switched) over SSAP; a Samsung is only read, over its REST API (HAS-542)
     public enum TelevisionVendor {
-        LG
+        LG, SAMSUNG
     }
 }

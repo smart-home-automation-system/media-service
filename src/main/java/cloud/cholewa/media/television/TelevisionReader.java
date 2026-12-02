@@ -5,8 +5,8 @@ import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
 import reactor.core.publisher.Mono;
 
 /**
- * Reads whether a television is on (HAS-533) - implemented by the client of each vendor (LG now, the Samsung of HAS-542
- * later).
+ * Reads whether a television is on (HAS-533) - implemented by the client of each vendor: the LG over SSAP
+ * ({@code TelevisionClient}), the Samsung over its REST API ({@code SamsungTelevisionReader}, HAS-542).
  */
 public interface TelevisionReader {
 

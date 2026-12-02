@@ -20,9 +20,11 @@ public record TelevisionReading(TelevisionState state, String input) {
     }
 
     /**
-     * {@code OFF} - no connection, or no answer in time: the television answers nothing in standby. {@code FAILED} - it
-     * was reached but the reading could not be made (a refused registration, a socket closed after connecting, an answer
-     * that is not the model, a certificate that is not the pinned one) - never read as off.
+     * {@code OFF} - an LG not reached, or not answering in time: it answers nothing in standby; a Samsung answering
+     * {@code standby}. {@code FAILED} - the reading could not be made: an LG reached that could not be read (a refused
+     * registration, a socket closed after connecting, an answer that is not the model, a certificate that is not the
+     * pinned one), a Samsung that answered something else than the model or did not answer at all (it answers in
+     * standby too, so silence is not off - HAS-532). Never read as off.
      */
     public enum TelevisionState {
         ON, OFF, FAILED
