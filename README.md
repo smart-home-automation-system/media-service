@@ -31,8 +31,9 @@ The audio and video equipment of the house, part of the
 unlock of the amplifier: the amplifier hangs after every loss of the grid, and the administrator - or a member of the
 household granted `amplifier_unlock` in the dashboard - presses a button on the media page to bring it back. Its second
 job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill and the Samsung of sanctum. Since HAS-533 the
-service can read the LG over SSAP (on with its input, off, or failed); nothing calls the reading yet - the state
-tracking and the commands come with the next tasks of the epic.
+service can read the LG over SSAP (on with its input, off, or failed), since HAS-542 the Samsung over its REST API (on,
+off, or failed); nothing calls the readings yet - the state tracking and the commands come with the next tasks of the
+epic.
 
 - No database and no broker - the service is stateless.
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
@@ -88,17 +89,32 @@ then close. The service never pairs - the key comes from the pairing made once w
 | `OFF` | no connection, no answer within the timeout (the television answers nothing in standby), or another power state |
 | `FAILED` (WARN) | a refused registration, an `error` or `returnValue: false`, a socket closed after connecting, an answer that is not the model, a certificate that is not the pinned one |
 
+## The Samsung television
+
+One `GET http://<address>:8001/api/v2/` per reading (HAS-542), no pairing and no command - the Samsung is only read.
+It answers in standby too, so a television that does not answer at all has no power or is off the network - unknown,
+never off.
+
+| Reading | When |
+|---|---|
+| `ON` | `device.PowerState` is `on` |
+| `OFF` | `device.PowerState` is `standby` |
+| `FAILED` (INFO) | no connection, or no answer within the timeout |
+| `FAILED` (WARN) | a socket closed after connecting, another status, a body that is not JSON, no or another `PowerState` |
+
 ## Configuration
 
 | Property | Default | Meaning |
 |---|---|---|
 | `media.amplifier.address` | none - `amplifier-address`, required | the host of the amplifier on the LAN, from the manifest |
 | `media.amplifier.timeout` | `PT5S` | the wait for the connection and for the answer (a bare number is seconds, 1 - 30 s) |
-| `media.televisions[]` | the LG of the bedroom | the televisions: `id`, `vendor` (`lg`), `room`, `address`, `fingerprint`, `client-key`, `timeout` |
+| `media.televisions[]` | the LG of the bedroom, the Samsung of sanctum | the televisions: `id`, `vendor` (`lg`, `samsung`), `room`, `address`, `fingerprint` and `client-key` (an LG only), `timeout` |
 | `media.televisions[0].address` | none - `television-bedroom-address`, required | the host of the LG on the LAN (optional port, 3001 when none) |
 | `media.televisions[0].fingerprint` | none - `television-bedroom-fingerprint`, required | the SHA-256 of its certificate (hex, colons allowed) |
 | `media.televisions[0].client-key` | none - `television-client-key`, required | the key of its pairing, from the secret `media` - never logged |
 | `media.televisions[0].timeout` | `PT5S` | one reading, the connection included (a bare number is seconds, 1 - 30 s) |
+| `media.televisions[1].address` | none - `television-sanctum-address`, required | the host of the Samsung on the LAN (optional port, 8001 when none) |
+| `media.televisions[1].timeout` | `PT5S` | one reading, the connection included |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
 
 The addresses, the fingerprint and the client key never appear in this repository; the service refuses to start without
@@ -110,9 +126,9 @@ them (`cholewa.required-properties`).
 mvn verify
 ```
 
-needs no Docker - the tests call a `MockWebServer`, never the amplifier or the television. The `local` Spring profile listens on port
+needs no Docker - the tests call a `MockWebServer`, never the amplifier or a television. The `local` Spring profile listens on port
 `6018` (Actuator `8018`) and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
-`television-bedroom-address`, `television-bedroom-fingerprint` and `television-client-key`, and **a local unlock reaches the real amplifier**:
+`television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key` and `television-sanctum-address`, and **a local unlock reaches the real amplifier**:
 
 ```
 java -jar target/media-service-0.0.1-SNAPSHOT.jar --spring.profiles.active=home,local
