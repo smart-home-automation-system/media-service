@@ -11,6 +11,7 @@ import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
 import cloud.cholewa.media.television.TelevisionReading.TelevisionState;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
+import mockwebserver3.RecordedRequest;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 import okhttp3.tls.HandshakeCertificates;
@@ -141,6 +142,21 @@ class TelevisionClientTest {
         assertThat(television.received.subList(1, 3)).extracting(message -> message.path("uri").stringValue())
             .containsExactly(TelevisionClient.POWER_STATE, TelevisionClient.FOREGROUND_APP);
         assertThat(levels()).doesNotContain(Level.WARN, Level.INFO);
+    }
+
+    //the LG closes the socket on an http(s) Origin before it answers (the first real reading, 2026-12-02): the upgrade
+    //goes without one, as the probe of HAS-532 did
+    @Test
+    void should_upgrade_without_an_origin() throws InterruptedException {
+        television.answer(REGISTER, REGISTERED).answer(TelevisionClient.POWER_STATE, ACTIVE)
+            .answer(TelevisionClient.FOREGROUND_APP, HDMI_2);
+        upgrade();
+
+        assertThat(read()).isEqualTo(TelevisionReading.on("HDMI_2"));
+
+        final RecordedRequest upgrade = server.takeRequest();
+        assertThat(upgrade.getHeaders().get("Upgrade")).isEqualToIgnoringCase("websocket");
+        assertThat(upgrade.getHeaders().get("Origin")).isNull();
     }
 
     @Test

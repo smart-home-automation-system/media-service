@@ -201,7 +201,9 @@ public class TelevisionClient implements TelevisionReader {
 
     //A new connection per reading, TLS trusting exactly the pinned certificate. The certificate names the television,
     //not the LAN address it is reached by; the pinned fingerprint is a stronger check than the hostname, so hostname
-    //verification is off. The connect timeout is the timeout of the reading
+    //verification is off. The connect timeout is the timeout of the reading. The upgrade goes without an Origin header
+    //(WithoutOrigin): Netty adds one by itself, and the LG closes the socket on an http(s) Origin before any answer -
+    //found by the first real reading on 2026-12-02; the probe of HAS-532 sent none
     private static ReactorNettyWebSocketClient socketOf(final Television television) {
         final SslContext sslContext = sslContextOf(television.fingerprint());
         final HttpClient httpClient = HttpClient.newConnection()
@@ -212,7 +214,8 @@ public class TelevisionClient implements TelevisionReader {
                 parameters.setEndpointIdentificationAlgorithm("");
                 engine.setSSLParameters(parameters);
             }))
-            .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) television.timeout().toMillis());
+            .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) television.timeout().toMillis())
+            .doOnConnected(connection -> connection.addHandlerFirst(WithoutOrigin.NAME, new WithoutOrigin()));
         return new ReactorNettyWebSocketClient(httpClient);
     }
 

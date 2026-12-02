@@ -93,7 +93,10 @@ television (HAS-533), and reviews them in IntelliJ.
     connection - TLS trusting exactly the pinned SHA-256 (Netty `FingerprintTrustManagerFactory`), hostname verification
     dropped (`setEndpointIdentificationAlgorithm("")`; the certificate names `LG_TV_...`, not the address); `register`
     with the client key, `getPowerState`, while on `getForegroundAppInfo` (`com.webos.app.hdmi2` is `HDMI_2`, the name
-    `switchInput` takes; another application is answered by its id), close. `Active` and `Screen Off` are on; any other
+    `switchInput` takes; another application is answered by its id), close. **The upgrade goes without an `Origin`
+    header** (`WithoutOrigin`, a Netty handler after the HTTP codec): Netty adds `Origin: https://<address>:3001` by
+    itself and reactor-netty has no switch for it, and the LG closes the socket on an http(s) Origin before any answer -
+    the first real reading (2026-12-02) failed on it; no Origin, `null` and `file://` are answered. `Active` and `Screen Off` are on; any other
     state (`Active Standby` in the seconds after `turnOff`) is off and the application is not asked.
   - **The outcomes are kept apart**: no connection (DEBUG) or no answer within the timeout (INFO) is `OFF` - in standby
     the television answers nothing (HAS-532); a refused registration (also the pairing prompt answered to a key the
