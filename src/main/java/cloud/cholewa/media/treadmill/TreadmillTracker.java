@@ -129,8 +129,8 @@ public class TreadmillTracker {
     private static void logged(final TreadmillSessionWrite write) {
         if (write instanceof Start start) {
             log.info("The belt of the treadmill works, its session started at {}", start.at());
-        } else if (write instanceof End end) {
-            log.info("Treadmill session {} ended at {}", end.sessionId(), end.at());
+        } else if (write instanceof End(long sessionId, LocalDateTime at)) {
+            log.info("Treadmill session {} ended at {}", sessionId, at);
         }
     }
 

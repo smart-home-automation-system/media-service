@@ -69,8 +69,9 @@ class TreadmillSessionRepositoryTest {
     void should_start_see_and_end_a_session() {
         sut.write(new Start(AT, 1000.5)).as(StepVerifier::create).verifyComplete();
         final OpenTreadmillSession open = sut.openSession().block();
-        assertThat(open).isNotNull();
-        assertThat(open).isEqualTo(new OpenTreadmillSession(open.id(), AT, AT, 1000.5));
+        assertThat(open).isNotNull()
+            .usingRecursiveComparison().ignoringFields("id")
+            .isEqualTo(new OpenTreadmillSession(0, AT, AT, 1000.5));
 
         sut.write(new Seen(open.id(), AT.plusSeconds(10), 1.25, 1001.75)).as(StepVerifier::create).verifyComplete();
         sut.write(new Seen(open.id(), AT.plusSeconds(20), 0.5, 1002.25)).as(StepVerifier::create).verifyComplete();

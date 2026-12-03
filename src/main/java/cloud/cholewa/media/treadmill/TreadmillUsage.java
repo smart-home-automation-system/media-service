@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -18,10 +19,13 @@ import java.util.stream.Collectors;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TreadmillUsage {
 
-    //the seconds of a session, its pauses included; never below zero (the clocks going back an hour once a year)
+    //the seconds of a session, its pauses included, counted in the zone of the house (the times are its local time), so
+    //an hour the clocks skip or repeat is counted as it passed; never below zero (a session that started in the repeated
+    //hour and ended after the change reads its end before its start)
     public static long seconds(final TreadmillSession session) {
         final LocalDateTime end = session.endedAt() != null ? session.endedAt() : session.lastSeenAt();
-        return Math.max(0, Duration.between(session.startedAt(), end).toSeconds());
+        final ZoneId zone = ZoneId.systemDefault();
+        return Math.max(0, Duration.between(session.startedAt().atZone(zone), end.atZone(zone)).toSeconds());
     }
 
     //whether an open session still lasts at a time
