@@ -1,6 +1,9 @@
 package cloud.cholewa.media;
 
 import cloud.cholewa.commons.database.DatabaseProperties;
+import cloud.cholewa.media.config.TreadmillProperties;
+import cloud.cholewa.shelly.http.ShellyRpcClient;
+import cloud.cholewa.shelly.http.ShellyTimeouts;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -8,6 +11,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.test.context.ActiveProfiles;
+
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,6 +28,12 @@ class MediaServiceApplicationTest {
 
     @Autowired
     private ApplicationContext applicationContext;
+
+    @Autowired
+    private TreadmillProperties treadmillProperties;
+
+    @Autowired
+    private ShellyTimeouts shellyTimeouts;
 
     @Test
     void contextLoads() {
@@ -95,6 +106,22 @@ class MediaServiceApplicationTest {
         assertThat(environment.getProperty("cholewa.required-properties[5].property")).isEqualTo("database.password");
         assertThat(environment.getProperty("cholewa.required-properties[5].variable")).isEqualTo("database-password");
         assertThat(environment.getProperty("spring.flyway.enabled", Boolean.class)).isFalse();
+    }
+
+    //the address of the plug of the treadmill has no default: the start is refused without it (HAS-540), a context test
+    //points it at an address nothing listens on; the thresholds of HAS-532
+    @Test
+    void should_require_the_address_of_the_plug_of_the_treadmill() {
+        assertThat(environment.getProperty("cholewa.required-properties[6].property")).isEqualTo("media.treadmill.address");
+        assertThat(environment.getProperty("cholewa.required-properties[6].variable")).isEqualTo("treadmill-address");
+        assertThat(treadmillProperties).isEqualTo(new TreadmillProperties("localhost:1", 20.0, Duration.ofMinutes(3)));
+    }
+
+    //a whole call of the plug fits the limit of the pass of the tracker of the treadmill (checked at the start too)
+    @Test
+    void should_bound_a_call_of_the_plug_below_the_pass_of_the_treadmill() {
+        assertThat(shellyTimeouts).isEqualTo(new ShellyTimeouts(Duration.ofSeconds(2), Duration.ofSeconds(4)));
+        assertThat(applicationContext.getBeanNamesForType(ShellyRpcClient.class)).hasSize(1);
     }
 
     //a context of a test must not read the televisions nor write the database

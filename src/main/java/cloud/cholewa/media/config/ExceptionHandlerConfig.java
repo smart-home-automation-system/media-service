@@ -6,6 +6,8 @@ import cloud.cholewa.media.error.AmplifierError;
 import cloud.cholewa.media.error.AmplifierException;
 import cloud.cholewa.media.error.TelevisionError;
 import cloud.cholewa.media.error.TelevisionException;
+import cloud.cholewa.media.error.TreadmillError;
+import cloud.cholewa.media.error.TreadmillException;
 import org.springframework.boot.autoconfigure.web.WebProperties;
 import org.springframework.boot.webflux.error.ErrorAttributes;
 import org.springframework.context.ApplicationContext;
@@ -25,7 +27,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
 //The error contract of the organization (cholewa-commons) with one processor per cause of a refused unlock (HAS-515) and
-//of a refused command to a television (HAS-537)
+//of a refused command to a television (HAS-537), and a refused read of the treadmill (HAS-540)
 @Configuration
 public class ExceptionHandlerConfig {
 
@@ -63,7 +65,9 @@ public class ExceptionHandlerConfig {
             entry(TelevisionException.Timeout.class,
                 new DomainExceptionProcessor(GATEWAY_TIMEOUT, TelevisionError.TELEVISION_TIMEOUT)),
             entry(TelevisionException.WakeFailed.class,
-                new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.WAKE_FAILED))
+                new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.WAKE_FAILED)),
+            entry(TreadmillException.InvalidPeriod.class,
+                new DomainExceptionProcessor(BAD_REQUEST, TreadmillError.INVALID_PERIOD))
         ));
     }
 }
