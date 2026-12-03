@@ -27,7 +27,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
 //The error contract of the organization (cholewa-commons) with one processor per cause of a refused unlock (HAS-515) and
-//of a refused command to a television (HAS-537), and a refused read of the treadmill (HAS-540)
+//of a refused command to a television (HAS-537), a refused read of the treadmill (HAS-540) and a refused switch of its
+//television rule (HAS-538)
 @Configuration
 public class ExceptionHandlerConfig {
 
@@ -67,7 +68,9 @@ public class ExceptionHandlerConfig {
             entry(TelevisionException.WakeFailed.class,
                 new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.WAKE_FAILED)),
             entry(TreadmillException.InvalidPeriod.class,
-                new DomainExceptionProcessor(BAD_REQUEST, TreadmillError.INVALID_PERIOD))
+                new DomainExceptionProcessor(BAD_REQUEST, TreadmillError.INVALID_PERIOD)),
+            entry(TreadmillException.InvalidAutomation.class,
+                new DomainExceptionProcessor(BAD_REQUEST, TreadmillError.INVALID_AUTOMATION))
         ));
     }
 }

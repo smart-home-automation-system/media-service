@@ -72,11 +72,17 @@ media:
   # the treadmill of the bedroom (HAS-540), read from its Shelly plug (TREADMILL, Plug S Gen3) every 10 s: its address
   # from the manifest of deployment-tools - no default, never in this public repository. The belt works at a draw of
   # working-power W and above (standby 3.8 - 4.6 W, the slowest speed 34 - 47 W - HAS-532); a pause of the belt or a gap
-  # in the readings up to pause long does not split a session (a bare number is seconds, 30 s - 30 min)
+  # in the readings up to pause long does not split a session (a bare number is seconds, 30 s - 30 min).
+  # The television rule (HAS-538): the television of the list that follows the treadmill (the LG - never the Samsung),
+  # the input it is switched to, and how long the belt may not work before it is switched off (a bare number is seconds,
+  # 1 - 60 min; counted from the switch-on of the plug too)
   treadmill:
     address: ${treadmill-address}
     working-power: 20
     pause: PT3M
+    television: 1
+    input: HDMI_2
+    off-after: PT10M
 
 # the calls of the plug of the treadmill (shelly-client): a whole call, connect and response, must be below the limit of
 # the pass of the tracker, 8 s - checked at the start

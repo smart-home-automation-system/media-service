@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -12,7 +14,8 @@ import reactor.core.publisher.Mono;
 
 import java.time.LocalDate;
 
-//The treadmill of the bedroom (HAS-540), read only: its status, its sessions and its days. The days are dates of the
+//The treadmill of the bedroom (HAS-540): its status, its sessions and its days, and the switch of its television rule
+//(HAS-538). The days are dates of the
 //house (yyyy-MM-dd), from and to both included, at most 92 days - 400 INVALID_PERIOD otherwise
 @RestController
 @RequestMapping("/treadmill")
@@ -32,6 +35,15 @@ public class TreadmillController {
         @RequestParam @DateTimeFormat(iso = ISO.DATE) final LocalDate to
     ) {
         return treadmillService.sessions(from, to);
+    }
+
+    //the switch of the television rule (HAS-538), {"enabled": true|false} - 400 INVALID_AUTOMATION without it; answers
+    //the rule as it stands after the switch
+    @PutMapping("/automation")
+    public Mono<TreadmillRuleResponse> automation(
+        @RequestBody(required = false) final TreadmillAutomationRequest request
+    ) {
+        return treadmillService.automation(request);
     }
 
     @GetMapping("/days")
