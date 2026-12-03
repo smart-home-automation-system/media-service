@@ -3,6 +3,7 @@ package cloud.cholewa.media.television;
 import cloud.cholewa.media.config.TelevisionProperties;
 import cloud.cholewa.media.config.TelevisionProperties.Television;
 import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
+import cloud.cholewa.media.error.TelevisionException;
 import io.netty.channel.ChannelOption;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
@@ -34,7 +35,8 @@ import java.util.stream.Collectors;
 //The client of the LG webOS television over SSAP (HAS-533): one short session per reading - connect over TLS pinned by
 //the fingerprint of its self-signed certificate, register with the stored client key, read the power state and, while
 //on, the application in front (the HDMI input), close. The television answers nothing in standby, so no connection or
-//no answer in time is "off"; a television reached that could not be read is a failed reading (WARN), never "off"
+//no answer in time is "off"; a television reached that could not be read is a failed reading (WARN), never "off".
+//The commands (HAS-537) - turnOff and switchInput - are one session each too, sent once and never retried
 @Slf4j
 @Component
 public class TelevisionClient implements TelevisionReader {
@@ -42,6 +44,8 @@ public class TelevisionClient implements TelevisionReader {
     static final int SSAP_PORT = 3001;
     static final String POWER_STATE = "ssap://com.webos.service.tvpower/power/getPowerState";
     static final String FOREGROUND_APP = "ssap://com.webos.applicationManager/getForegroundAppInfo";
+    static final String TURN_OFF = "ssap://system/turnOff";
+    static final String SWITCH_INPUT = "ssap://tv/switchInput";
 
     //"Active" while on (HAS-532); "Screen Off" is a television that is on with its picture switched off. Anything else
     //("Active Standby" in the seconds before it falls silent, "Suspend", "Power Off") is off
@@ -69,6 +73,47 @@ public class TelevisionClient implements TelevisionReader {
     @Override
     public Mono<TelevisionReading> read(final Television television) {
         return Mono.defer(() -> readOnce(television, new Attempt<>()));
+    }
+
+    //switches the television to standby (HAS-537); completes once it answered. Fails with a TelevisionException:
+    //Unavailable (not reached - nothing was sent), Timeout (reached, no answer in time - it may have been carried out),
+    //Refused (reached, not carried out)
+    public Mono<Void> turnOff(final Television television) {
+        return command(television, TURN_OFF, null);
+    }
+
+    //switches the television to an input as it names it (HDMI_2, the input of the treadmill); fails as turnOff
+    public Mono<Void> switchInput(final Television television, final String input) {
+        return command(television, SWITCH_INPUT, jsonMapper.createObjectNode().put("inputId", input));
+    }
+
+    private Mono<Void> command(final Television television, final String uri, final JsonNode payload) {
+        return Mono.defer(() -> commandOnce(television, uri, payload, new Attempt<>()));
+    }
+
+    private Mono<Void> commandOnce(
+        final Television television,
+        final String uri,
+        final JsonNode payload,
+        final Attempt<JsonNode> attempt
+    ) {
+        return session(television, attempt, ssap -> sent(ssap, uri, payload, attempt))
+            .timeout(television.timeout())
+            .onErrorMap(failure -> commandFailure(television, uri, attempt.sent.get(), failure))
+            .then();
+    }
+
+    //the command once the registration was accepted - from here a timeout may have carried it out
+    private static Mono<JsonNode> sent(
+        final SsapSession ssap,
+        final String uri,
+        final JsonNode payload,
+        final Attempt<JsonNode> attempt
+    ) {
+        return Mono.defer(() -> {
+            attempt.sent.set(true);
+            return ssap.request(uri, payload);
+        });
     }
 
     private Mono<TelevisionReading> readOnce(final Television television, final Attempt<TelevisionReading> attempt) {
@@ -170,6 +215,28 @@ public class TelevisionClient implements TelevisionReader {
         return TelevisionReading.failed();
     }
 
+    //a television that cannot be reached took nothing - usually it is in standby, so DEBUG; so did one that ran out of time
+    //before the command was written (the registration unanswered). One that refused the command or fell silent after it
+    //was written is told with its cause - a WARN
+    private static TelevisionException commandFailure(
+        final Television television,
+        final String uri,
+        final boolean sent,
+        final Throwable failure
+    ) {
+        if (failure instanceof TimeoutException && sent) {
+            log.warn("{} did not answer {} in time - it may have been carried out", television, uri);
+            return new TelevisionException.Timeout(
+                "The television did not answer in time; the command may have been carried out");
+        }
+        if (failure instanceof TimeoutException || NoConnection.causedBy(failure)) {
+            log.debug("{} could not be reached, {} not sent: {}", television, uri, failure.toString());
+            return new TelevisionException.Unavailable("The television could not be reached; nothing was sent");
+        }
+        log.warn("{} did not carry out {}: {}", television, uri, failure.toString());
+        return new TelevisionException.Refused("The television did not carry out the command");
+    }
+
     //the address is a host with an optional port; without one the SSAP port of TLS
     static URI uriOf(final String address) {
         final URI parsed = URI.create("wss://" + address + "/");
@@ -215,6 +282,8 @@ public class TelevisionClient implements TelevisionReader {
     //what one reading learned on its way: whether the WebSocket was opened, and the value of the conversation
     private static final class Attempt<T> {
         private final AtomicBoolean connected = new AtomicBoolean();
+        //a command written to the socket (after the registration) - only then may a timeout have carried it out
+        private final AtomicBoolean sent = new AtomicBoolean();
         private final AtomicReference<T> value = new AtomicReference<>();
     }
 }

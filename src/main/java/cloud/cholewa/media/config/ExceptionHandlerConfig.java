@@ -4,6 +4,8 @@ import cloud.cholewa.commons.error.GlobalErrorExceptionHandler;
 import cloud.cholewa.commons.error.processor.DomainExceptionProcessor;
 import cloud.cholewa.media.error.AmplifierError;
 import cloud.cholewa.media.error.AmplifierException;
+import cloud.cholewa.media.error.TelevisionError;
+import cloud.cholewa.media.error.TelevisionException;
 import org.springframework.boot.autoconfigure.web.WebProperties;
 import org.springframework.boot.webflux.error.ErrorAttributes;
 import org.springframework.context.ApplicationContext;
@@ -14,13 +16,16 @@ import org.springframework.http.codec.ServerCodecConfigurer;
 
 import java.util.Map;
 
+import static java.util.Map.entry;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.GATEWAY_TIMEOUT;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
-//The error contract of the organization (cholewa-commons) with one processor per cause of a refused unlock (HAS-515)
+//The error contract of the organization (cholewa-commons) with one processor per cause of a refused unlock (HAS-515) and
+//of a refused command to a television (HAS-537)
 @Configuration
 public class ExceptionHandlerConfig {
 
@@ -34,15 +39,31 @@ public class ExceptionHandlerConfig {
     ) {
         return new GlobalErrorExceptionHandler(
             errorAttributes, webProperties.getResources(), applicationContext, serverCodecConfigurer
-        ).withCustomErrorProcessor(Map.of(
-            AmplifierException.Refused.class, new DomainExceptionProcessor(BAD_GATEWAY, AmplifierError.AMPLIFIER_REFUSED),
-            AmplifierException.Unavailable.class,
-            new DomainExceptionProcessor(SERVICE_UNAVAILABLE, AmplifierError.AMPLIFIER_UNAVAILABLE),
-            AmplifierException.Timeout.class, new DomainExceptionProcessor(GATEWAY_TIMEOUT, AmplifierError.AMPLIFIER_TIMEOUT),
-            AmplifierException.InProgress.class, new DomainExceptionProcessor(CONFLICT, AmplifierError.UNLOCK_IN_PROGRESS),
-            AmplifierException.UnknownMember.class, new DomainExceptionProcessor(BAD_REQUEST, AmplifierError.UNKNOWN_MEMBER),
-            AmplifierException.RegistryUnavailable.class,
-            new DomainExceptionProcessor(SERVICE_UNAVAILABLE, AmplifierError.REGISTRY_UNAVAILABLE)
+        ).withCustomErrorProcessor(Map.ofEntries(
+            entry(AmplifierException.Refused.class,
+                new DomainExceptionProcessor(BAD_GATEWAY, AmplifierError.AMPLIFIER_REFUSED)),
+            entry(AmplifierException.Unavailable.class,
+                new DomainExceptionProcessor(SERVICE_UNAVAILABLE, AmplifierError.AMPLIFIER_UNAVAILABLE)),
+            entry(AmplifierException.Timeout.class,
+                new DomainExceptionProcessor(GATEWAY_TIMEOUT, AmplifierError.AMPLIFIER_TIMEOUT)),
+            entry(AmplifierException.InProgress.class,
+                new DomainExceptionProcessor(CONFLICT, AmplifierError.UNLOCK_IN_PROGRESS)),
+            entry(AmplifierException.UnknownMember.class,
+                new DomainExceptionProcessor(BAD_REQUEST, AmplifierError.UNKNOWN_MEMBER)),
+            entry(AmplifierException.RegistryUnavailable.class,
+                new DomainExceptionProcessor(SERVICE_UNAVAILABLE, AmplifierError.REGISTRY_UNAVAILABLE)),
+            entry(TelevisionException.UnknownTelevision.class,
+                new DomainExceptionProcessor(NOT_FOUND, TelevisionError.UNKNOWN_TELEVISION)),
+            entry(TelevisionException.CommandNotSupported.class,
+                new DomainExceptionProcessor(CONFLICT, TelevisionError.TELEVISION_COMMAND_NOT_SUPPORTED)),
+            entry(TelevisionException.Unavailable.class,
+                new DomainExceptionProcessor(SERVICE_UNAVAILABLE, TelevisionError.TELEVISION_UNAVAILABLE)),
+            entry(TelevisionException.Refused.class,
+                new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.TELEVISION_REFUSED)),
+            entry(TelevisionException.Timeout.class,
+                new DomainExceptionProcessor(GATEWAY_TIMEOUT, TelevisionError.TELEVISION_TIMEOUT)),
+            entry(TelevisionException.WakeFailed.class,
+                new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.WAKE_FAILED))
         ));
     }
 }

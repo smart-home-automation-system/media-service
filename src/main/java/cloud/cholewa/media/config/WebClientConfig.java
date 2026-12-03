@@ -17,6 +17,8 @@ public class WebClientConfig {
 
     static final Duration DATABASE_RESPONSE_TIMEOUT = Duration.ofSeconds(5);
     static final int DATABASE_CONNECT_TIMEOUT_MILLIS = 5000;
+    static final Duration AMX_RESPONSE_TIMEOUT = Duration.ofSeconds(10);
+    static final int AMX_CONNECT_TIMEOUT_MILLIS = 5000;
 
     //Without a limit an idle connection stays in the pool for ever: after a restart of database-service, or once
     //conntrack has forgotten it, the next call is written onto a dead socket (the lesson of the gateway, HAS-212)
@@ -45,6 +47,20 @@ public class WebClientConfig {
         return webClientBuilder.clone()
             .clientConnector(new ReactorClientHttpConnector(httpClient))
             .baseUrl(services.database().toString())
+            .build();
+    }
+
+    //amx-service, for the wake of the television (HAS-537): a call now and then, so a new connection each time - nothing
+    //idle in a pool to go stale. It answers once the Television master answered the line, within its response timeout
+    //of 3 s; past AMX_RESPONSE_TIMEOUT the wake is given up (it may have been sent)
+    @Bean
+    WebClient amxServiceWebClient(final WebClient.Builder webClientBuilder, final InternalServicesProperties services) {
+        final HttpClient httpClient = HttpClient.newConnection()
+            .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, AMX_CONNECT_TIMEOUT_MILLIS)
+            .responseTimeout(AMX_RESPONSE_TIMEOUT);
+        return webClientBuilder.clone()
+            .clientConnector(new ReactorClientHttpConnector(httpClient))
+            .baseUrl(services.amx().toString())
             .build();
     }
 

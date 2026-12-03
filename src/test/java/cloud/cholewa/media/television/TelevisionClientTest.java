@@ -8,6 +8,7 @@ import cloud.cholewa.home.model.RoomName;
 import cloud.cholewa.media.config.TelevisionProperties;
 import cloud.cholewa.media.config.TelevisionProperties.Television;
 import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
+import cloud.cholewa.media.error.TelevisionException;
 import cloud.cholewa.media.television.TelevisionReading.TelevisionState;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
@@ -56,6 +57,8 @@ class TelevisionClientTest {
     private static final String HDMI_2 = """
         {"type":"response","id":"%s","payload":{"returnValue":true,"appId":"com.webos.app.hdmi2","windowId":""}}""";
     private static final String CLOSE = "close";
+    private static final String RETURNED_TRUE = """
+        {"type":"response","id":"%s","payload":{"returnValue":true}}""";
 
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private static final HeldCertificate CERTIFICATE = new HeldCertificate.Builder()
@@ -270,6 +273,109 @@ class TelevisionClientTest {
 
         assertThat(read()).isEqualTo(TelevisionReading.failed());
         assertThat(levels()).containsExactly(Level.WARN);
+    }
+
+    private TelevisionClient pinnedClient(final Television pinned) {
+        return new TelevisionClient(new TelevisionProperties(List.of(pinned)), JSON_MAPPER);
+    }
+
+    private Television pinned() {
+        return televisionAt("localhost:" + server.getPort(), fingerprintOf(CERTIFICATE));
+    }
+
+    //HAS-537: turnOff in a session of its own - register, the command, close
+    @Test
+    void should_turn_the_television_off() {
+        television.answer(REGISTER, REGISTERED).answer(TelevisionClient.TURN_OFF, RETURNED_TRUE);
+        upgrade();
+
+        pinnedClient(pinned()).turnOff(pinned()).as(StepVerifier::create).verifyComplete();
+
+        assertThat(television.received).extracting(message -> message.path("type").stringValue())
+            .containsExactly("register", "request");
+        assertThat(television.received.get(1).path("uri").stringValue()).isEqualTo(TelevisionClient.TURN_OFF);
+        assertThat(television.received.get(1).has("payload")).isFalse();
+        assertThat(levels()).doesNotContain(Level.WARN, Level.INFO);
+    }
+
+    @Test
+    void should_switch_the_input() {
+        television.answer(REGISTER, REGISTERED).answer(TelevisionClient.SWITCH_INPUT, RETURNED_TRUE);
+        upgrade();
+
+        pinnedClient(pinned()).switchInput(pinned(), "HDMI_2").as(StepVerifier::create).verifyComplete();
+
+        final JsonNode command = television.received.get(1);
+        assertThat(command.path("uri").stringValue()).isEqualTo(TelevisionClient.SWITCH_INPUT);
+        assertThat(command.path("payload").path("inputId").stringValue()).isEqualTo("HDMI_2");
+    }
+
+    //reached and not carried out: an error, returnValue false, a refused registration, a socket closed before the
+    //answer - TELEVISION_REFUSED with a WARN; sent once
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+        command  | {"type":"response","id":"%s","payload":{"returnValue":false}}
+        command  | {"type":"error","id":"%s","error":"500 Application error"}
+        command  | close
+        register | {"type":"response","id":"%s","payload":{"pairingType":"PROMPT"}}
+        """)
+    void should_refuse_a_command_the_television_did_not_carry_out(final String step, final String answer) {
+        television.answer(REGISTER, REGISTERED).answer(TelevisionClient.TURN_OFF, RETURNED_TRUE)
+            .answer("command".equals(step) ? TelevisionClient.TURN_OFF : REGISTER, answer);
+        upgrade();
+
+        pinnedClient(pinned()).turnOff(pinned()).as(StepVerifier::create)
+            .expectError(TelevisionException.Refused.class)
+            .verify();
+
+        assertThat(television.received).filteredOn(message -> "request".equals(message.path("type").stringValue()))
+            .hasSizeLessThanOrEqualTo(1);
+        assertThat(levels()).containsExactly(Level.WARN);
+    }
+
+    //reached and silent: it may have been carried out - TELEVISION_TIMEOUT, never sent again
+    @Test
+    void should_time_out_a_command_the_television_did_not_answer() {
+        television.answer(REGISTER, REGISTERED);
+        upgrade();
+
+        pinnedClient(pinned()).turnOff(pinned()).as(StepVerifier::create)
+            .expectError(TelevisionException.Timeout.class)
+            .verify();
+
+        assertThat(television.received).hasSize(2);
+        assertThat(levels()).containsExactly(Level.WARN);
+    }
+
+    //reached and silent before the command was written (the registration unanswered): nothing was sent -
+    //TELEVISION_UNAVAILABLE, quietly, never "may have been carried out"
+    @Test
+    void should_tell_nothing_was_sent_when_the_registration_got_no_answer() {
+        upgrade();
+
+        pinnedClient(pinned()).turnOff(pinned()).as(StepVerifier::create)
+            .expectError(TelevisionException.Unavailable.class)
+            .verify();
+
+        assertThat(television.received).extracting(message -> message.path("type").stringValue())
+            .containsExactly("register");
+        assertThat(levels()).doesNotContain(Level.WARN, Level.INFO);
+    }
+
+    //an LG in standby answers nothing: nothing was sent - TELEVISION_UNAVAILABLE, quietly
+    @Test
+    void should_tell_a_television_that_cannot_be_reached() throws IOException {
+        final int closedPort;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closedPort = socket.getLocalPort();
+        }
+        final Television unreachable = televisionAt("localhost:" + closedPort, fingerprintOf(CERTIFICATE));
+
+        pinnedClient(unreachable).switchInput(unreachable, "HDMI_2").as(StepVerifier::create)
+            .expectError(TelevisionException.Unavailable.class)
+            .verify();
+
+        assertThat(levels()).doesNotContain(Level.WARN, Level.INFO);
     }
 
     @Test

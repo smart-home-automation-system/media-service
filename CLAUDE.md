@@ -7,15 +7,16 @@ Scaffolded in HAS-514 from `water-service` (the `new-service` skill); the unlock
 HAS-516, the button HAS-517. Its second job, epic HAS-531, is the televisions: the LG of the bedroom at the treadmill
 (read, and from later tasks switched with the treadmill) and the Samsung of sanctum (read only). HAS-533 added the client
 of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one reading each; HAS-534 the database and the
-tracker that reads both every 30 s and stores their state and sessions. The usage reads (HAS-535) and the commands
-(HAS-537) come next.
+tracker that reads both every 30 s and stores their state and sessions; HAS-537 the commands of the LG (on through the
+wake of amx-service, off and the input over SSAP). The usage reads (HAS-535) come next.
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533), the reader of the Samsung (HAS-542) and the state tracking (HAS-534), and reviews them in IntelliJ.
+(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534) and the commands of the LG (HAS-537), and
+reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -33,7 +34,9 @@ review - the owner had Claude scaffold the service (HAS-514), implement the unlo
 - Calls: the amplifier on the LAN over HTTP (`media.amplifier.address`, from the manifest of deployment-tools) and
   `database-service` for the household profiles (`GET /home/household/profiles` over k8s DNS, `internal.service.database`);
   the LG television over SSAP (`wss://<address>:3001/`, `media.televisions[]`, from HAS-533) and the Samsung television
-  over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542).
+  over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542); `amx-service` for the wake of the LG
+  (`POST /home/amx/television/wake` over k8s DNS, `internal.service.amx`, from HAS-537 - amx-service >= 2.9.0 and the
+  module `Gateway_SpringBoot_REST_nl3_1_0` on the Television master).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
   required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`).
 - Database: `home-automation-media` (since HAS-534, owned by `doadmin` - the user of the services was granted
@@ -128,6 +131,26 @@ review - the owner had Claude scaffold the service (HAS-514), implement the unlo
   - **`LgRegistration`** holds the signed manifest of the open-source clients (`com.lge.test`, aiopylgtv /
     LGWebOSRemote) to the letter - the signature covers its `signed` part, its Cyrillic and Korean names included
     (pinned by `TelevisionClientTest`). The service never pairs: a new key comes from `lg-probe.js` of deployment-tools.
+- **The commands** (HAS-537, `TelevisionController` / `TelevisionCommandService`, package `television`):
+  `POST /televisions/{id}/power?state=on|off&source=dashboard&member=` and `.../input?input=` (the name the LG gives,
+  `[A-Z]{2,8}_\d{1,2}`, `HDMI_2` the treadmill) - 202. The television first (404 `UNKNOWN_TELEVISION`; any but an `lg`
+  409 `TELEVISION_COMMAND_NOT_SUPPORTED` - "not yet", the Samsung takes its power-off in HAS-578), then the member as for
+  the unlock (`HouseholdMembers`, no role or permission), then the command - **sent once, never retried**, an INFO line
+  with the member, the source and the outcome. The codes are `TelevisionError`, pinned by `TelevisionErrorTest`; the
+  dashboard words each of them.
+  - **On is a wake** (`TelevisionWake`): the LG answers nothing in standby and a magic packet from the cluster cannot
+    reach it (HAS-532), so `POST /home/amx/television/wake` of amx-service (its own `WebClient`, a new connection per
+    call, response timeout 10 s); the Television master broadcasts a burst of 10 packets 1 s apart. 202 says the master
+    took the line, nothing of the television; any failure is 502 `WAKE_FAILED`, the status of amx-service in the WARN
+    only. **The master wakes one television by its MAC** - a second `lg` in the list is refused at the start.
+  - **`WakeWatch`** confirms a wake by the readings of the tracker (in memory): the first `ON` is an INFO with the
+    seconds it took, an `OFF` past `WAKE_BOUND` (2 min) a WARN, once; a `FAILED` reading leaves the wait as it is.
+  - **Off and the input** go over SSAP (`ssap://system/turnOff`, `ssap://tv/switchInput` with `inputId`), a session of
+    their own each. No connection, or no answer before the command was written (the registration), is 503
+    `TELEVISION_UNAVAILABLE` at DEBUG - nothing was sent, and an LG in standby takes no off; reached and refused
+    (registration, `error`, `returnValue: false`, a socket closed before the answer, the certificate) 502
+    `TELEVISION_REFUSED` with a WARN; written and unanswered in time 504 `TELEVISION_TIMEOUT` (it may have been carried
+    out). Whether the LG answers `turnOff` before it closes the socket is checked on the device (the DoD of HAS-537).
 - **The state tracking** (package `tracking`, HAS-534, `V1`):
   - **`TelevisionTracker`** - every 30 s (`initialDelay` 10 s) inside `ScheduledPass.bounded` with a limit of 25 s, "now"
     read when a reading came; every television of `media.televisions[]` read through the reader of its vendor, all at

@@ -38,6 +38,9 @@ internal:
   service:
     # the household profiles: the member who presses the button of the amplifier is a member of the household (HAS-515)
     database: http://database-service:6200
+    # the wake of the LG television: amx-service hands it to the Television master, which broadcasts it in the subnet of
+    # the television (HAS-537)
+    amx: http://amx-service:6200
 
 media:
   # the amplifier of the house (HAS-515). The address is its host on the LAN, from the manifest of deployment-tools - no
@@ -126,6 +129,7 @@ spring:
 internal:
   service:
     database: http://localhost:6005
+    amx: http://localhost:6001
 
 server:
   port: 6018
@@ -158,6 +162,7 @@ database:
 internal:
   service:
     database: http://localhost:1
+    amx: http://localhost:1
 
 media:
   amplifier:
