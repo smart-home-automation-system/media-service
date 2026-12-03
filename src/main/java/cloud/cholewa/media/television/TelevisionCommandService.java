@@ -11,7 +11,6 @@ import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple2;
 
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
@@ -102,7 +101,7 @@ public class TelevisionCommandService {
     //the wake is waited for by the next readings only once it went out
     private Mono<Void> switchOn(final Television television) {
         return televisionWake.wake()
-            .then(Mono.fromRunnable(() -> wakeWatch.woken(television, LocalDateTime.now(clock))));
+            .then(Mono.fromRunnable(() -> wakeWatch.woken(television, clock.instant())));
     }
 
     //a television has no name of its own: its vendor and its room

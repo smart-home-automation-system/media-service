@@ -98,8 +98,8 @@ class TelevisionTrackerTest {
 
         sut.trackAll().as(StepVerifier::create).verifyComplete();
 
-        verify(wakeWatch).read(LG, TelevisionReading.on("HDMI_2"), AT);
-        verify(wakeWatch).read(SAMSUNG, TelevisionReading.failed(), AT);
+        verify(wakeWatch).read(LG, TelevisionReading.on("HDMI_2"), AT.atZone(ZONE).toInstant());
+        verify(wakeWatch).read(SAMSUNG, TelevisionReading.failed(), AT.atZone(ZONE).toInstant());
     }
 
     //the scheduled method is called once and subscribed for every run: "now" is read at every run, never frozen

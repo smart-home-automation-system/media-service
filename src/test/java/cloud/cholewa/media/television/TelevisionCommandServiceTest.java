@@ -59,7 +59,7 @@ class TelevisionCommandServiceTest {
         sut.power(1, true, "dashboard", "anna").as(StepVerifier::create).verifyComplete();
 
         verify(televisionWake).wake();
-        verify(wakeWatch).woken(LG, AT);
+        verify(wakeWatch).woken(LG, AT.atZone(ZONE).toInstant());
         verifyNoInteractions(televisionClient);
     }
 

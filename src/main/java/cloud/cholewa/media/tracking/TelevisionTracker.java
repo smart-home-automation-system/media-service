@@ -89,7 +89,7 @@ public class TelevisionTracker {
     //every reading, FAILED included, tells the watch of a wake on its way (HAS-537)
     private Mono<Void> track(final Television television) {
         return readers.get(television.vendor()).read(television)
-            .doOnNext(reading -> wakeWatch.read(television, reading, LocalDateTime.now(clock)))
+            .doOnNext(reading -> wakeWatch.read(television, reading, clock.instant()))
             .filter(reading -> reading.state() != TelevisionState.FAILED)
             .flatMap(reading -> store(television, reading))
             .onErrorResume(failure -> Mono.fromRunnable(() -> notStored(television, failure)));

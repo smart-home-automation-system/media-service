@@ -13,14 +13,14 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 //HAS-537: a wake confirmed by the next readings - an INFO when the television is on, a WARN once the bound passed
 class WakeWatchTest {
 
-    private static final LocalDateTime WOKEN_AT = LocalDateTime.of(2026, 12, 3, 18, 0, 0);
+    private static final Instant WOKEN_AT = Instant.parse("2026-12-03T17:00:00Z");
     private static final Television LG = new Television(
         1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", Duration.ofSeconds(5));
 
@@ -85,7 +85,7 @@ class WakeWatchTest {
     @Test
     void should_say_nothing_of_a_television_not_woken() {
         sut.read(LG, TelevisionReading.on("HDMI_2"), WOKEN_AT);
-        sut.read(LG, TelevisionReading.off(), WOKEN_AT.plusMinutes(10));
+        sut.read(LG, TelevisionReading.off(), WOKEN_AT.plusSeconds(600));
 
         assertThat(watchLog.list).isEmpty();
     }
