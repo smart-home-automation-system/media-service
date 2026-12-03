@@ -34,8 +34,9 @@ job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill an
 service can read the LG over SSAP (on with its input, off, or failed), since HAS-542 the Samsung over its REST API (on,
 off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions; since HAS-537 a member of the
 household switches the LG on and off and chooses its input; since HAS-540 it reads the Shelly plug of the treadmill every
-10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took. The
-television rule that follows the treadmill and the usage reads of the televisions come with the next tasks of the epic.
+10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took; since HAS-538
+the LG follows the treadmill - on with its plug, off 10 minutes after the belt stopped. The usage reads of the televisions
+come with the next task of the epic.
 
 - Its own database `home-automation-media` (since HAS-534), no broker. Calls `database-service` (the household
   profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS, and the Shelly plug of the treadmill on the
@@ -52,7 +53,8 @@ television rule that follows the treadmill and the usage reads of the television
 | `POST` | `/home/media/amplifier/unlock?source=dashboard&member=<name>` | `202` once the amplifier took the file |
 | `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television switched off, or for `on` once the Television master took the wake (HAS-537) |
 | `POST` | `/home/media/televisions/{id}/input?input=<input>&source=dashboard&member=<name>` | `202` once the television switched to the input (HAS-537) |
-| `GET` | `/home/media/treadmill` | the treadmill now: the latest reading of its plug and today's use (HAS-540) |
+| `GET` | `/home/media/treadmill` | the treadmill now: the latest reading of its plug, today's use (HAS-540) and the television rule (HAS-538) |
+| `PUT` | `/home/media/treadmill/automation` | the switch of the television rule, `{"enabled": true\|false}` - answers the rule (HAS-538) |
 | `GET` | `/home/media/treadmill/sessions?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the sessions that started in the period (HAS-540) |
 | `GET` | `/home/media/treadmill/days?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the seconds and the energy of every day of the period (HAS-540) |
 
@@ -178,6 +180,7 @@ speed. A reading without the draw or the energy counter, or no answer, is a fail
 | `readAt` | when that reading came (the local time of the house) |
 | `since` | the start of the session in progress - only while one lasts |
 | `todaySeconds` | the seconds of the sessions that started today, the one in progress up to its last sight |
+| `rule` | the television rule (HAS-538): `automation`, `phase`, and `since` / `offAt` while a television follows the treadmill |
 
 A session of `/sessions` has `id`, `startedAt`, `endedAt` (left out while it lasts), `seconds` (its pauses included)
 and `energyWh` (one decimal); a day of `/days` has `date`, `sessions`, `seconds` and `energyWh` - every day of the
@@ -186,9 +189,33 @@ period, one without a session too. `from` and `to` are both included and cover a
 | Status | Code | When |
 |---|---|---|
 | `400` | `INVALID_PERIOD` | `from` after `to`, or more than 92 days |
+| `400` | `INVALID_AUTOMATION` | `PUT /treadmill/automation` without `enabled` (HAS-538) |
 
 A missing or malformed date is a `400` of the validation without a code. A failed reading and a failed write are each
 a WARN at the first failure and an INFO when they work again; session starts and ends are INFO lines.
+
+## The television rule
+
+The LG of `media.treadmill.television` follows the treadmill (HAS-538) - never the Samsung, refused at the start. A
+pass every 15 seconds takes the latest reading of the plug (never a read of its own) and sends at most one command:
+
+- **The plug switched on** (its relay off, then on) wakes the television through amx-service; the next passes send
+  `media.treadmill.input` (`HDMI_2`) until the television takes it, for at most 2 minutes after the switch-on (then a
+  WARN). A first reading after a start of the pod is no switch-on.
+- **Off once the belt has not worked for `media.treadmill.off-after`** (10 minutes) without a break, counted from the
+  switch-on too - a treadmill switched on and never started switches the television off as well. Switching the plug off
+  is no trigger of its own: without power the belt does not work, so the same 10 minutes apply.
+- A television already on when the treadmill starts is switched to the input and off like a woken one; **one switched on
+  by hand without the treadmill is never touched**.
+- **A failed reading of the plug holds the rule** - it is judged by the time of the readings, never by the clock alone.
+- A wake and an off are sent once (the state is stored before them); only the input is sent again. Each command is an
+  INFO line, a failed one a WARN.
+
+`rule` of `GET /home/media/treadmill`: `automation` (the switch, on by default), `phase` (`idle`, `waking`,
+`switching input`, `following`, `input failed`), `since` (the switch-on the rule follows) and `offAt` (when the
+television goes off unless the belt works before). `PUT /home/media/treadmill/automation` with `{"enabled": false}`
+ends a rule in progress and leaves the television as it is; switched on, nothing starts before the next switch-on of
+the plug. The state and the switch live in the database, so a restart keeps them.
 
 ## Database
 
@@ -204,6 +231,9 @@ Deployment is recreated, never rolled.
 - `V2` (HAS-540): `treadmill_session` - `started_at`, `last_seen_at`, `ended_at` (`NULL` while it lasts; at most one
   open session), `energy_wh` and `last_energy_total` (the counter of the plug at the last sight). Rehearsed on
   2026-12-03 on a throwaway PostgreSQL that speaks SSL: the image 0.7.0 applied V1 to an empty schema, the new build V2.
+- `V3` (HAS-538): `treadmill_rule` - one row: `automation` (on), `last_output`, `phase`, `started_at`,
+  `last_working_at` (both `NULL` while idle). Rehearsed on 2026-12-03 on a throwaway PostgreSQL that speaks SSL: the
+  image 0.8.0 applied V1 and V2 to an empty schema, the new build V3.
 - An open session whose last sight is older than 5 minutes is not known to go on - a Samsung without power reads `FAILED`
   and its session stays open until the television answers again.
 
@@ -223,6 +253,9 @@ Deployment is recreated, never rolled.
 | `media.treadmill.address` | none - `treadmill-address`, required | the host of the plug of the treadmill on the LAN |
 | `media.treadmill.working-power` | `20` | the draw (W) at and above which the belt works (1 - 200) |
 | `media.treadmill.pause` | `PT3M` | a pause or a gap in the readings up to this long does not split a session (a bare number is seconds, 30 s - 30 min) |
+| `media.treadmill.television` | `1` | the id in `media.televisions[]` of the LG that follows the treadmill |
+| `media.treadmill.input` | `HDMI_2` | the input the television is switched to, as the LG names it |
+| `media.treadmill.off-after` | `PT10M` | the television goes off once the belt has not worked this long (a bare number is seconds, 1 - 60 min) |
 | `shelly.client.connect-timeout`, `shelly.client.response-timeout` | `2s`, `4s` | a call of the plug; together below the 8 s of a pass |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
 | `database.host`, `database.port`, `database.name`, `database.username` | `database-host`, `database-port`, `database-name`, `database-user` | the connection to `home-automation-media` |
