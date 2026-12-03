@@ -32,10 +32,10 @@ unlock of the amplifier: the amplifier hangs after every loss of the grid, and t
 household granted `amplifier_unlock` in the dashboard - presses a button on the media page to bring it back. Its second
 job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill and the Samsung of sanctum. Since HAS-533 the
 service can read the LG over SSAP (on with its input, off, or failed), since HAS-542 the Samsung over its REST API (on,
-off, or failed); nothing calls the readings yet - the state tracking and the commands come with the next tasks of the
-epic.
+off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions. The usage reads and the
+commands come with the next tasks of the epic.
 
-- No database and no broker - the service is stateless.
+- Its own database `home-automation-media` (since HAS-534), no broker.
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
 - Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.29.0 (the household
@@ -102,6 +102,35 @@ never off.
 | `FAILED` (INFO) | no connection, or no answer within the timeout |
 | `FAILED` (WARN) | a socket closed after connecting, another status, a body that is not JSON, no or another `PowerState` |
 
+## State tracking
+
+Every 30 seconds (HAS-534) each television of `media.televisions[]` is read through the reader of its vendor - all at
+once, so one that hangs until its timeout never holds the other. A reading that answered is stored; **a `FAILED` reading
+is unknown and changes nothing**.
+
+- **On** starts a session, or moves the last sight of the open one.
+- **Off** ends the open session at that reading.
+- **A gap of more than 5 minutes** since the last sight (the service was down, or the readings failed) ends the open
+  session at its last sight; a television still on starts a new one.
+
+The timeout of each television must be below the 25 s limit of the pass - the service refuses to start otherwise.
+Session starts and ends are INFO lines; a reading that could not be stored is a WARN at the first failure and an INFO
+when the writes of that television work again.
+
+## Database
+
+`home-automation-media`, owned by `doadmin` like every database of the cluster: the user of the services needs
+`GRANT USAGE, CREATE ON SCHEMA public` before the first start, or Flyway fails with `permission denied for schema public`.
+The pool is **2** connections (`database.pool.max-size`, the share of the service in the managed database); the
+Deployment is recreated, never rolled.
+
+- `V1` (HAS-534): `television_state` - one row a television (by its `id` in the list): `powered`, `changed_at` (moved only
+  when the state changed) and `last_checked_at` (every reading that answered); `television_session` - `started_at`,
+  `last_seen_at` and `ended_at` (`NULL` while it lasts; at most one open session a television). Rehearsed on 2026-12-02 on
+  a throwaway PostgreSQL that speaks SSL: applied to an empty schema, the second start found it up to date.
+- An open session whose last sight is older than 5 minutes is not known to go on - a Samsung without power reads `FAILED`
+  and its session stays open until the television answers again.
+
 ## Configuration
 
 | Property | Default | Meaning |
@@ -116,9 +145,13 @@ never off.
 | `media.televisions[1].address` | none - `television-sanctum-address`, required | the host of the Samsung on the LAN (optional port, 8001 when none) |
 | `media.televisions[1].timeout` | `PT5S` | one reading, the connection included |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
+| `database.host`, `database.port`, `database.name`, `database.username` | `database-host`, `database-port`, `database-name`, `database-user` | the connection to `home-automation-media` |
+| `database.password` | none - `database-password`, required | the password of the user of the services |
+| `database.pool.max-size` | `2` | the share of the service in the connections of the managed database |
+| `spring.flyway.url` | `flyway-url`, or built from `database.*` | the JDBC URL of the migrations |
 
-The addresses, the fingerprint and the client key never appear in this repository; the service refuses to start without
-them (`cholewa.required-properties`).
+The addresses, the fingerprint, the client key and the password of the database never appear in this repository; the
+service refuses to start without them (`cholewa.required-properties`).
 
 ## Run locally
 
@@ -126,9 +159,12 @@ them (`cholewa.required-properties`).
 mvn verify
 ```
 
-needs no Docker - the tests call a `MockWebServer`, never the amplifier or a television. The `local` Spring profile listens on port
-`6018` (Actuator `8018`) and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
-`television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key` and `television-sanctum-address`, and **a local unlock reaches the real amplifier**:
+needs a running Docker - the repository test runs against a PostgreSQL in Testcontainers; the other tests call a
+`MockWebServer`, never the amplifier or a television. The `local` Spring profile listens on port `6018` (Actuator `8018`)
+and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
+`television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`, `television-sanctum-address` and
+the `database-*` variables. **A local unlock reaches the real amplifier, and a local run writes the database it is
+pointed at**:
 
 ```
 java -jar target/media-service-0.0.1-SNAPSHOT.jar --spring.profiles.active=home,local

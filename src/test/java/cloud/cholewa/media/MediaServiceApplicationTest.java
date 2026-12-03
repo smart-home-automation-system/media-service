@@ -1,9 +1,12 @@
 package cloud.cholewa.media;
 
+import cloud.cholewa.commons.database.DatabaseProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,6 +17,12 @@ class MediaServiceApplicationTest {
 
     @Autowired
     private Environment environment;
+
+    @Autowired
+    private DatabaseProperties databaseProperties;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @Test
     void contextLoads() {
@@ -70,6 +79,34 @@ class MediaServiceApplicationTest {
             .isEqualTo("television-sanctum-address");
         assertThat(environment.getProperty("media.televisions[1].vendor")).isEqualTo("samsung");
         assertThat(environment.getProperty("media.televisions[1].address")).isEqualTo("localhost:1");
+    }
+
+    //the pool is this service's share of the 47 connections of the managed database (HAS-534); a lost or mistyped key
+    //falls back to the library default without a sound
+    @Test
+    void should_keep_the_connection_pool_at_its_share_of_the_database_budget() {
+        assertThat(databaseProperties.pool().maxSize()).isEqualTo(2);
+    }
+
+    //the password of the database has no default: the start is refused without it (HAS-534); Flyway is off in a context
+    //test
+    @Test
+    void should_require_the_password_of_the_database() {
+        assertThat(environment.getProperty("cholewa.required-properties[5].property")).isEqualTo("database.password");
+        assertThat(environment.getProperty("cholewa.required-properties[5].variable")).isEqualTo("database-password");
+        assertThat(environment.getProperty("spring.flyway.enabled", Boolean.class)).isFalse();
+    }
+
+    //a context of a test must not read the televisions nor write the database
+    @Test
+    void should_schedule_nothing_under_the_test_profile() {
+        assertThat(applicationContext.getBeanNamesForType(ScheduledAnnotationBeanPostProcessor.class)).isEmpty();
+    }
+
+    //the scheduler of cholewa-commons >= 1.11.0 (HAS-300): the tracker of the televisions runs on it
+    @Test
+    void should_give_the_scheduled_tasks_a_pool() {
+        assertThat(environment.getProperty("spring.task.scheduling.pool.size", Integer.class)).isEqualTo(10);
     }
 
     //every trace is kept: the trace in the logs is the only record of a request
