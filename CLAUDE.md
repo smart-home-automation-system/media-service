@@ -8,14 +8,16 @@ HAS-516, the button HAS-517. Its second job, epic HAS-531, is the televisions: t
 (read, and from later tasks switched with the treadmill) and the Samsung of sanctum (read only). HAS-533 added the client
 of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one reading each; HAS-534 the database and the
 tracker that reads both every 30 s and stores their state and sessions; HAS-537 the commands of the LG (on through the
-wake of amx-service, off and the input over SSAP). The usage reads (HAS-535) come next.
+wake of amx-service, off and the input over SSAP). HAS-540 reads the Shelly plug of the treadmill every 10 s and keeps
+its sessions (when the belt worked, how long, the energy); the television rule on top of it (HAS-538) and the usage reads
+of the televisions (HAS-535) come next.
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534) and the commands of the LG (HAS-537), and
+(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537) and the treadmill (HAS-540), and
 reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
@@ -36,9 +38,11 @@ reviews them in IntelliJ.
   the LG television over SSAP (`wss://<address>:3001/`, `media.televisions[]`, from HAS-533) and the Samsung television
   over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542); `amx-service` for the wake of the LG
   (`POST /home/amx/television/wake` over k8s DNS, `internal.service.amx`, from HAS-537 - amx-service >= 2.9.0 and the
-  module `Gateway_SpringBoot_REST_nl3_1_0` on the Television master).
+  module `Gateway_SpringBoot_REST_nl3_1_0` on the Television master); the Shelly plug of the treadmill (TREADMILL, Plug S
+  Gen3) over its RPC (`Switch.GetStatus`, `media.treadmill.address`, from HAS-540).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
-  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`).
+  required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`), `shelly-client` 2.7.0 (`ShellyRpcClient` for the plug of the
+  treadmill; its `ShellyGen1Client` and `ShellyMqttDecoder` beans come along unused).
 - Database: `home-automation-media` (since HAS-534, owned by `doadmin` - the user of the services was granted
   `USAGE, CREATE` on `public`), pool **2** of the 47 connections of the managed database (`database.pool.max-size`,
   pinned by `MediaServiceApplicationTest`), migrations by Flyway (`spring.flyway.url` from the secret `database`, key
@@ -56,7 +60,7 @@ reviews them in IntelliJ.
   `okhttp-tls` certificate, upgraded to a WebSocket; the Samsung a plain one).
 - Local run: `home,local` Spring profiles, port `6018` (Actuator `8018`); in-cluster port `6200`, Actuator `8200`.
   Needs `amplifier-address`, `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`,
-  `television-sanctum-address` and `database-password` (all mandatory, no default), the other `database-*` variables
+  `television-sanctum-address`, `treadmill-address` and `database-password` (all mandatory, no default), the other `database-*` variables
   and database-service on 6005 - **a local unlock reaches the real amplifier, and a local run writes the production
   database**: rehearse a migration on a throwaway PostgreSQL that speaks SSL, never by a local run.
 - Spring Boot **4.2.0**, logbook 4.2.0; own libraries on the latest releases, as the org rule asks of every service
@@ -173,6 +177,28 @@ reviews them in IntelliJ.
     across the change of the clocks is split (spring) or has times out of order (autumn) - no `CHECK` on their order.
   - `SchedulingConfig` under `@Profile("!test")`, Flyway off in `test`: a context test never reads a television nor
     writes a database.
+- **The treadmill** (package `treadmill`, HAS-540, `V2`):
+  - **`TreadmillTracker`** reads the plug every 10 s (`initialDelay` 5 s) inside `ScheduledPass.bounded` with a limit of
+    8 s; a whole Shelly call (`shelly.client.connect-timeout` 2 s + `response-timeout` 4 s) must be below it - refused at
+    the start. "Now" is read when the answer came. A reading without `apower` or `aenergy.total` is a failed one.
+  - **`TreadmillPlug`** keeps the latest reading in memory (`PlugReading.Answered` - output, draw, energy counter,
+    working - or `PlugReading.Failed`), empty after a start until the first reading: **the bean the television rule of
+    HAS-538 follows**, never a second read of the plug. A failed reading is kept there too and changes nothing else.
+  - **`TreadmillSessions`** decides without a database: the belt works (relay on and `apower` >=
+    `media.treadmill.working-power`, 20 W) - a session starts, or its last sight moves and the steps of `aenergy.total`
+    are added (a counter that went back adds nothing); the belt stopped or the plug off writes nothing; the first
+    reading more than `media.treadmill.pause` (3 min) after the last sight ends the session **at its last sight** - a long
+    pause and a gap in the readings alike (owner, 2026-12-03, the thresholds of HAS-532). So `ended_at` is always the last
+    reading that saw the belt work, and the trailing standby is not in `energy_wh`.
+  - `treadmill_session`: a row inserted only when a session starts, one open session (a partial unique index on a
+    constant). A failed write is a WARN at the first failure, an INFO when the writes work again; the same for the reads.
+  - **The reads** (`TreadmillController` -> `TreadmillService`): `GET /treadmill` (`powered`, `working`, `power`,
+    `readAt` only while the latest reading answered; `since` - the start of the session in progress; `todaySeconds`),
+    `GET /treadmill/sessions?from=&to=` and `GET /treadmill/days?from=&to=` (dates of the house, both included, at most 92
+    days - 400 `INVALID_PERIOD`, `TreadmillError` pinned by `TreadmillErrorTest`; every day of the period, an empty one
+    too). **A session belongs to the day it started on.** An open session not seen for longer than the pause is read as
+    ended at its last sight (the plug stopped answering - the tracker ends it at its next answer). HAS-538 adds the rule
+    and its switch to `TreadmillStatusResponse`.
 - **Recreate, never rolled** (since HAS-534): the tracker writes the database, so two pods would race on the open
   session. The guard of one unlock lives in the pod.
 - **`MediaServiceApplicationTest` pins the cluster ports, the probe groups and the exposure** - a 404 on the readiness

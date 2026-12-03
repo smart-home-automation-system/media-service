@@ -49,6 +49,7 @@
 		<!--  internal dependencies versions-->
 		<cholewa-commons.version>2.0.0</cholewa-commons.version>
 		<smart-home-sdk.version>1.29.0</smart-home-sdk.version>
+		<shelly-client.version>2.7.0</shelly-client.version>
 
 		<!--  plugins versions - the plugins the Boot parent manages carry no version of their own (owner, 2026-11-24)-->
 		<tidy-maven-plugin.version>1.5.0</tidy-maven-plugin.version>
@@ -67,6 +68,13 @@
 			<groupId>cloud.cholewa</groupId>
 			<artifactId>smart-home-sdk</artifactId>
 			<version>${smart-home-sdk.version}</version>
+		</dependency>
+		<!-- the plug of the treadmill (HAS-540): ShellyRpcClient.switchStatus. The library also registers ShellyGen1Client
+		     and ShellyMqttDecoder, unused here -->
+		<dependency>
+			<groupId>cloud.cholewa</groupId>
+			<artifactId>shelly-client</artifactId>
+			<version>${shelly-client.version}</version>
 		</dependency>
 
 		<dependency>
