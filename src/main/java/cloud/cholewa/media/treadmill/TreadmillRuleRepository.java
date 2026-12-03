@@ -8,10 +8,12 @@ import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
 
-//The state of the television rule of the treadmill and its switch (HAS-538, V3) - one row, written by the pass of the rule
-//and by the switch of the API. The pass never writes the switch, and its phase is kept only while the switch is on: a rule
-//switched off between the read of a pass and its write stays ended. TreadmillRuleRepositoryTest runs them against a
-//PostgreSQL in Docker
+/**
+ * The state of the television rule of the treadmill and its switch (HAS-538, V3) - one row, written by the pass of the rule
+ * and by the switch of the API. The pass never writes the switch, and its phase is kept only while the switch is on: a rule
+ * switched off between the read of a pass and its write stays ended. {@code TreadmillRuleRepositoryTest} runs them against
+ * a PostgreSQL in Docker.
+ */
 @Repository
 @RequiredArgsConstructor
 public class TreadmillRuleRepository {

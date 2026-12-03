@@ -14,9 +14,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
-//The reads of the treadmill (HAS-540): its status from the latest reading of the plug and the stored sessions, the
-//sessions and the days of a period; the television rule and its switch (HAS-538). The statements run one after the
-//other - the pool of 2 is shared with the tracker and the rule
+/**
+ * The reads of the treadmill (HAS-540): its status from the latest reading of the plug and the stored sessions, the
+ * sessions and the days of a period; the television rule and its switch (HAS-538). The statements run one after the
+ * other - the pool of 2 is shared with the tracker and the rule.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
