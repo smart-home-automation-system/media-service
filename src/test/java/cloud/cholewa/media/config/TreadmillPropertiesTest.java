@@ -18,7 +18,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 //HAS-540: the treadmill needs the address of its plug; the working draw lies between 1 and 200 W; the pause is a bare
-//number of seconds, never milliseconds, between 30 s and 30 min
+//number of seconds, never milliseconds, between 30 s and 30 min; the television rule of HAS-538
 class TreadmillPropertiesTest {
 
     private static ValidatorFactory factory;
@@ -39,7 +39,10 @@ class TreadmillPropertiesTest {
         final Map<String, String> properties = new HashMap<>(Map.of(
             "media.treadmill.address", "192.0.2.36",
             "media.treadmill.working-power", "20",
-            "media.treadmill.pause", "PT3M"));
+            "media.treadmill.pause", "PT3M",
+            "media.treadmill.television", "1",
+            "media.treadmill.input", "HDMI_2",
+            "media.treadmill.off-after", "PT10M"));
         properties.putAll(overrides);
         return new Binder(new MapConfigurationPropertySource(properties))
             .bind("media.treadmill", TreadmillProperties.class).get();
@@ -47,7 +50,7 @@ class TreadmillPropertiesTest {
 
     @Test
     void should_bind_the_treadmill() {
-        assertThat(bind(Map.of())).isEqualTo(new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3)));
+        assertThat(bind(Map.of())).isEqualTo(new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(10)));
         assertThat(validator.validate(bind(Map.of()))).isEmpty();
     }
 
@@ -77,5 +80,35 @@ class TreadmillPropertiesTest {
     @Test
     void should_refuse_a_treadmill_without_the_address_of_its_plug() {
         assertThat(validator.validate(bind(Map.of("media.treadmill.address", " ")))).isNotEmpty();
+    }
+
+    //HAS-538: the off-after of the television rule is a bare number of seconds, between 1 and 60 minutes
+    @Test
+    void should_take_a_bare_number_of_the_off_after_as_seconds() {
+        assertThat(bind(Map.of("media.treadmill.off-after", "600")).offAfter()).isEqualTo(Duration.ofMinutes(10));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"60", "3600", "PT10M"})
+    void should_take_the_bounds_of_the_off_after(final String offAfter) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.off-after", offAfter)))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"59", "3601", "500ms"})
+    void should_refuse_an_off_after_outside_the_bounds(final String offAfter) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.off-after", offAfter)))).isNotEmpty();
+    }
+
+    //the input as the LG names it; the television an id of the list
+    @ParameterizedTest
+    @ValueSource(strings = {"hdmi_2", "HDMI2", "HDMI_123", " "})
+    void should_refuse_an_input_the_television_does_not_name(final String input) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.input", input)))).isNotEmpty();
+    }
+
+    @Test
+    void should_refuse_a_television_that_is_no_id() {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.television", "0")))).isNotEmpty();
     }
 }

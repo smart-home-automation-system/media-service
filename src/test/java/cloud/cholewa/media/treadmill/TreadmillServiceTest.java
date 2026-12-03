@@ -28,17 +28,21 @@ class TreadmillServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 3, 19, 30, 0);
     private static final LocalDate TODAY = NOW.toLocalDate();
     private static final TreadmillProperties PROPERTIES =
-        new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3));
+        new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(10));
+    private static final RuleState IDLE = new RuleState(true, false, RulePhase.IDLE, null, null);
+    private static final TreadmillRuleResponse IDLE_RULE = new TreadmillRuleResponse(true, RulePhase.IDLE, null, null);
 
     private final TreadmillSessionRepository repository = mock(TreadmillSessionRepository.class);
+    private final TreadmillRuleRepository ruleRepository = mock(TreadmillRuleRepository.class);
     private final TreadmillPlug plug = new TreadmillPlug();
     private final Clock clock = Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE);
-    private final TreadmillService sut = new TreadmillService(PROPERTIES, repository, plug, clock);
+    private final TreadmillService sut = new TreadmillService(PROPERTIES, repository, ruleRepository, plug, clock);
 
     @BeforeEach
     void setUp() {
         when(repository.sessions(any(), any())).thenReturn(Flux.empty());
         when(repository.openSession()).thenReturn(Mono.empty());
+        when(ruleRepository.state()).thenReturn(Mono.just(IDLE));
     }
 
     //the latest reading, the session in progress and the seconds of today's sessions
@@ -53,7 +57,7 @@ class TreadmillServiceTest {
 
         sut.status().as(StepVerifier::create)
             .expectNext(new TreadmillStatusResponse(true, true, 320.0, NOW.minusSeconds(5), NOW.minusMinutes(20),
-                3600 + 20 * 60 - 5))
+                3600 + 20 * 60 - 5, IDLE_RULE))
             .verifyComplete();
     }
 
@@ -65,7 +69,7 @@ class TreadmillServiceTest {
             .thenReturn(Mono.just(new OpenTreadmillSession(2, NOW.minusMinutes(20), NOW.minusMinutes(4), 1000.0)));
 
         sut.status().as(StepVerifier::create)
-            .expectNext(new TreadmillStatusResponse(true, false, 4.2, NOW, null, 0))
+            .expectNext(new TreadmillStatusResponse(true, false, 4.2, NOW, null, 0, IDLE_RULE))
             .verifyComplete();
     }
 
@@ -73,12 +77,12 @@ class TreadmillServiceTest {
     @Test
     void should_leave_out_what_the_plug_did_not_tell() {
         sut.status().as(StepVerifier::create)
-            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0))
+            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0, IDLE_RULE))
             .verifyComplete();
 
         plug.update(new Failed(NOW));
         sut.status().as(StepVerifier::create)
-            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0))
+            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0, IDLE_RULE))
             .verifyComplete();
     }
 
@@ -112,5 +116,48 @@ class TreadmillServiceTest {
             .verifyError(TreadmillException.InvalidPeriod.class);
 
         verifyNoInteractions(repository);
+    }
+
+    //HAS-538: a rule in progress tells since when it follows the treadmill and when the television goes off
+    @Test
+    void should_tell_the_rule_in_progress() {
+        when(ruleRepository.state()).thenReturn(Mono.just(
+            new RuleState(true, true, RulePhase.FOLLOWING, NOW.minusMinutes(30), NOW.minusMinutes(2))));
+
+        sut.status().as(StepVerifier::create)
+            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0,
+                new TreadmillRuleResponse(true, RulePhase.FOLLOWING, NOW.minusMinutes(30), NOW.plusMinutes(8))))
+            .verifyComplete();
+    }
+
+    //the row of the rule missing: the rule is not known, the rest is answered
+    @Test
+    void should_leave_out_a_rule_that_is_not_known() {
+        when(ruleRepository.state()).thenReturn(Mono.empty());
+
+        sut.status().as(StepVerifier::create)
+            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0, null))
+            .verifyComplete();
+    }
+
+    @Test
+    void should_switch_the_rule() {
+        when(ruleRepository.switchAutomation(false))
+            .thenReturn(Mono.just(new RuleState(false, true, RulePhase.IDLE, null, null)));
+
+        sut.automation(new TreadmillAutomationRequest(false)).as(StepVerifier::create)
+            .expectNext(new TreadmillRuleResponse(false, RulePhase.IDLE, null, null))
+            .verifyComplete();
+    }
+
+    //without enabled the switch is never written
+    @Test
+    void should_refuse_a_switch_without_enabled() {
+        sut.automation(new TreadmillAutomationRequest(null)).as(StepVerifier::create)
+            .verifyError(TreadmillException.InvalidAutomation.class);
+        sut.automation(null).as(StepVerifier::create)
+            .verifyError(TreadmillException.InvalidAutomation.class);
+
+        verifyNoInteractions(ruleRepository);
     }
 }

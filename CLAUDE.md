@@ -9,15 +9,15 @@ HAS-516, the button HAS-517. Its second job, epic HAS-531, is the televisions: t
 of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one reading each; HAS-534 the database and the
 tracker that reads both every 30 s and stores their state and sessions; HAS-537 the commands of the LG (on through the
 wake of amx-service, off and the input over SSAP). HAS-540 reads the Shelly plug of the treadmill every 10 s and keeps
-its sessions (when the belt worked, how long, the energy); the television rule on top of it (HAS-538) and the usage reads
-of the televisions (HAS-535) come next.
+its sessions (when the belt worked, how long, the energy); HAS-538 the television rule on top of it (the LG on with the
+treadmill, off 10 minutes after the belt stopped); the usage reads of the televisions (HAS-535) come next.
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537) and the treadmill (HAS-540), and
+(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540) and its television rule (HAS-538), and
 reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
@@ -197,10 +197,35 @@ reviews them in IntelliJ.
     `GET /treadmill/sessions?from=&to=` and `GET /treadmill/days?from=&to=` (dates of the house, both included, at most 92
     days - 400 `INVALID_PERIOD`, `TreadmillError` pinned by `TreadmillErrorTest`; every day of the period, an empty one
     too). **A session belongs to the day it started on.** An open session not seen for longer than the pause is read as
-    ended at its last sight (the plug stopped answering - the tracker ends it at its next answer). HAS-538 adds the rule
-    and its switch to `TreadmillStatusResponse`.
-- **Recreate, never rolled** (since HAS-534): the tracker writes the database, so two pods would race on the open
-  session. The guard of one unlock lives in the pod.
+    ended at its last sight (the plug stopped answering - the tracker ends it at its next answer). `rule` (HAS-538) is
+    the television rule and its switch.
+- **The television rule** (HAS-538, `V3`, owner 2026-11-28 / 2026-12-03) - the LG of `media.treadmill.television` (an
+  `lg` of the list, never the Samsung - refused at the start) follows the plug of the treadmill:
+  - **`TreadmillRule`** - a pass every 15 s (`initialDelay` 8 s) inside `ScheduledPass.bounded` with a limit of 12 s
+    (the timeout of the television must be below it - refused at the start); it takes the latest reading of
+    `TreadmillPlug` (never a read of its own) and the state from the database. **A failed reading, or none, holds the
+    rule** - judged by the time of the reading, never the clock, so a plug that stops answering keeps the television on.
+  - **`RuleDecision`** decides without a database: the switch-on of the plug (`last_output` false, then true - a first
+    reading after a start of the pod is no switch-on) wakes the television through amx-service (`TelevisionWake`, told
+    to `WakeWatch`); the next passes send `media.treadmill.input` (`HDMI_2`) until the television takes it, at most
+    `INPUT_BOUND` (2 min) after the switch-on - then a WARN and `input failed`; the television is switched off once the
+    belt has not worked (`working` of the reading) for `media.treadmill.off-after` (PT10M) without a break, **counted from
+    the switch-on too**; switching the plug off is no trigger of its own. The plug switched on again starts the rule
+    again. **A television already on is switched and switched off like a woken one; one switched on by hand without a
+    switch-on of the plug is never touched** (owner, 2026-12-03). An off not reached (503) is "off already".
+  - **One command a pass; a wake and an off are sent once**: their state is stored before the command, so neither a pass
+    cut while it waits nor a failing write repeats them; only the input is stored after its outcome and sent again.
+  - `treadmill_rule`: one row (`id` 1, inserted by V3) - `automation` (the switch, on by default), `last_output`,
+    `phase` (`idle`, `waking`, `switching_input`, `following`, `input_failed`; answered as `idle`, `waking`,
+    `switching input`, `following`, `input failed`), `started_at`, `last_working_at` (both `NULL` while idle - CHECKs).
+    The pass never writes the switch and keeps its phase only while the switch is on (`CASE WHEN automation`), so a rule
+    switched off between the read and the write of a pass stays ended.
+  - `GET /treadmill` answers `rule` (`automation`, `phase`, `since` and `offAt` while a television follows);
+    `PUT /treadmill/automation` `{"enabled": true|false}` - 400 `INVALID_AUTOMATION` without it; switched off, a rule in
+    progress ends and the television is left as it is; switched on, nothing starts before the next switch-on of the plug.
+    Answers the rule. Both an INFO line.
+- **Recreate, never rolled** (since HAS-534): the trackers and the rule write the database, so two pods would race on
+  the open session and switch the television twice. The guard of one unlock lives in the pod.
 - **`MediaServiceApplicationTest` pins the cluster ports, the probe groups and the exposure** - a 404 on the readiness
   path crash-loops the pod - the required address of the amplifier, the required password of the database, the pool of
   2, nothing scheduled under `test` and the full sampling of the traces.

@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webflux.test.autoconfigure.WebFluxTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -21,8 +22,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-//HAS-540: GET /treadmill, /treadmill/sessions and /treadmill/days - the shape the dashboard reads, what is not known
-//left out, and a refused period with its code
+//HAS-540 / HAS-538: GET /treadmill, /treadmill/sessions and /treadmill/days, PUT /treadmill/automation - the shape the
+//dashboard reads, what is not known left out, and a refused period or switch with its code
 @WebFluxTest(TreadmillController.class)
 @Import(ExceptionHandlerConfig.class)
 @ActiveProfiles("test")
@@ -40,21 +41,24 @@ class TreadmillControllerTest {
     @Test
     void should_answer_the_status() {
         when(treadmillService.status())
-            .thenReturn(Mono.just(new TreadmillStatusResponse(true, true, 320.5, AT, AT.minusMinutes(20), 1200)));
+            .thenReturn(Mono.just(new TreadmillStatusResponse(true, true, 320.5, AT, AT.minusMinutes(20), 1200,
+                new TreadmillRuleResponse(true, RulePhase.FOLLOWING, AT.minusMinutes(21), AT.plusMinutes(10)))));
 
         webTestClient.get().uri("/treadmill")
             .exchange()
             .expectStatus().isOk()
             .expectBody().json("""
                 {"powered": true, "working": true, "power": 320.5, "readAt": "2026-12-03T19:00:00",
-                 "since": "2026-12-03T18:40:00", "todaySeconds": 1200}""", true);
+                 "since": "2026-12-03T18:40:00", "todaySeconds": 1200,
+                 "rule": {"automation": true, "phase": "following", "since": "2026-12-03T18:39:00",
+                          "offAt": "2026-12-03T19:10:00"}}""", true);
     }
 
     //not known is left out, never sent as off
     @Test
     void should_leave_out_what_is_not_known() {
         when(treadmillService.status())
-            .thenReturn(Mono.just(new TreadmillStatusResponse(null, null, null, null, null, 0)));
+            .thenReturn(Mono.just(new TreadmillStatusResponse(null, null, null, null, null, 0, null)));
 
         webTestClient.get().uri("/treadmill")
             .exchange()
@@ -114,5 +118,34 @@ class TreadmillControllerTest {
             .expectStatus().isBadRequest();
 
         verifyNoInteractions(treadmillService);
+    }
+
+    //HAS-538: the switch of the television rule, answered with the rule as it stands
+    @Test
+    void should_switch_the_television_rule() {
+        when(treadmillService.automation(new TreadmillAutomationRequest(false)))
+            .thenReturn(Mono.just(new TreadmillRuleResponse(false, RulePhase.IDLE, null, null)));
+
+        webTestClient.put().uri("/treadmill/automation")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("""
+                {"enabled": false}""")
+            .exchange()
+            .expectStatus().isOk()
+            .expectBody().json("""
+                {"automation": false, "phase": "idle"}""", true);
+    }
+
+    //no body is a switch without enabled - the code of the service
+    @Test
+    void should_refuse_a_switch_without_enabled() {
+        when(treadmillService.automation(null))
+            .thenReturn(Mono.error(new TreadmillException.InvalidAutomation("enabled is required")));
+
+        webTestClient.put().uri("/treadmill/automation")
+            .exchange()
+            .expectStatus().isBadRequest()
+            .expectBody()
+            .jsonPath("$.errors[0].code").isEqualTo("INVALID_AUTOMATION");
     }
 }
