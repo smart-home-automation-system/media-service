@@ -32,10 +32,11 @@ unlock of the amplifier: the amplifier hangs after every loss of the grid, and t
 household granted `amplifier_unlock` in the dashboard - presses a button on the media page to bring it back. Its second
 job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill and the Samsung of sanctum. Since HAS-533 the
 service can read the LG over SSAP (on with its input, off, or failed), since HAS-542 the Samsung over its REST API (on,
-off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions. The usage reads and the
-commands come with the next tasks of the epic.
+off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions; since HAS-537 a member of the
+household switches the LG on and off and chooses its input. The usage reads come with the next tasks of the epic.
 
-- Its own database `home-automation-media` (since HAS-534), no broker.
+- Its own database `home-automation-media` (since HAS-534), no broker. Calls `database-service` (the household
+  profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS.
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
 - Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.29.0 (the household
@@ -46,6 +47,8 @@ commands come with the next tasks of the epic.
 | Method | Path | Answer |
 |---|---|---|
 | `POST` | `/home/media/amplifier/unlock?source=dashboard&member=<name>` | `202` once the amplifier took the file |
+| `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television switched off, or for `on` once the Television master took the wake (HAS-537) |
+| `POST` | `/home/media/televisions/{id}/input?input=<input>&source=dashboard&member=<name>` | `202` once the television switched to the input (HAS-537) |
 
 The unlock (HAS-515) sends one `POST /goform/formPostHandler` to the web page of the amplifier - a `multipart/form-data`
 form with a text file of a few bytes as the part `appFirmware` (`unlock.txt`) and the field `appFirmwareFile=Upload`.
@@ -88,6 +91,33 @@ then close. The service never pairs - the key comes from the pairing made once w
 | `ON` with the input | the power state is `Active` or `Screen Off` |
 | `OFF` | no connection, no answer within the timeout (the television answers nothing in standby), or another power state |
 | `FAILED` (WARN) | a refused registration, an `error` or `returnValue: false`, a socket closed after connecting, an answer that is not the model, a certificate that is not the pinned one |
+
+## The television commands
+
+On, off and the input of a television of `media.televisions[]` by its `id` (HAS-537), pressed by a member of the
+household - found as for the unlock, no role and no permission judged; `source` is `dashboard`. Only the LG takes
+commands for now: the Samsung answers `409 TELEVISION_COMMAND_NOT_SUPPORTED` (its power-off comes with HAS-578). Every
+command is **sent once and never retried**, and is one INFO line with the member, the source and the outcome.
+
+- **On** is a wake: the LG answers nothing in standby, and a magic packet from the cluster cannot reach it, so the
+  service asks `amx-service` (`POST /home/amx/television/wake`), which hands the line `wol` to the Television master;
+  the master broadcasts a burst of 10 magic packets 1 s apart in the subnet of the television. The `202` says the
+  master took it - the next readings tell whether the television came up: an INFO line with the seconds it took, or a
+  WARN when it is still read off 2 minutes after the wake.
+- **Off** is `ssap://system/turnOff` and **the input** `ssap://tv/switchInput` with the `inputId` (`HDMI_2` the
+  treadmill; the pattern is two to eight capitals, `_` and a number), each in an SSAP session of its own as for a
+  reading. A television in standby cannot take either: `503 TELEVISION_UNAVAILABLE`.
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `UNKNOWN_MEMBER` | no switched-on member of that name |
+| `404` | `UNKNOWN_TELEVISION` | no television has the id |
+| `409` | `TELEVISION_COMMAND_NOT_SUPPORTED` | the television takes no command yet (the Samsung) |
+| `502` | `TELEVISION_REFUSED` | the television was reached and did not carry out the command (a refused registration, an `error`, `returnValue: false`, a socket closed before the answer, a certificate that is not the pinned one) |
+| `502` | `WAKE_FAILED` | the wake did not go out: `amx-service` not reached, or it did not answer `202` (the wake may have been sent) |
+| `503` | `TELEVISION_UNAVAILABLE` | the television could not be reached, or did not accept the registration in time - nothing was sent |
+| `503` | `REGISTRY_UNAVAILABLE` | the household profiles could not be read |
+| `504` | `TELEVISION_TIMEOUT` | the command was sent and got no answer in time - it may have been carried out |
 
 ## The Samsung television
 
