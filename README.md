@@ -33,14 +33,17 @@ household granted `amplifier_unlock` in the dashboard - presses a button on the 
 job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill and the Samsung of sanctum. Since HAS-533 the
 service can read the LG over SSAP (on with its input, off, or failed), since HAS-542 the Samsung over its REST API (on,
 off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions; since HAS-537 a member of the
-household switches the LG on and off and chooses its input. The usage reads come with the next tasks of the epic.
+household switches the LG on and off and chooses its input; since HAS-540 it reads the Shelly plug of the treadmill every
+10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took. The
+television rule that follows the treadmill and the usage reads of the televisions come with the next tasks of the epic.
 
 - Its own database `home-automation-media` (since HAS-534), no broker. Calls `database-service` (the household
-  profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS.
+  profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS, and the Shelly plug of the treadmill on the
+  LAN (HAS-540).
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
 - Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.29.0 (the household
-  profiles, the rooms).
+  profiles, the rooms), `shelly-client` 2.7.0 (the plug of the treadmill).
 
 ## API
 
@@ -49,6 +52,9 @@ household switches the LG on and off and chooses its input. The usage reads come
 | `POST` | `/home/media/amplifier/unlock?source=dashboard&member=<name>` | `202` once the amplifier took the file |
 | `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television switched off, or for `on` once the Television master took the wake (HAS-537) |
 | `POST` | `/home/media/televisions/{id}/input?input=<input>&source=dashboard&member=<name>` | `202` once the television switched to the input (HAS-537) |
+| `GET` | `/home/media/treadmill` | the treadmill now: the latest reading of its plug and today's use (HAS-540) |
+| `GET` | `/home/media/treadmill/sessions?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the sessions that started in the period (HAS-540) |
+| `GET` | `/home/media/treadmill/days?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the seconds and the energy of every day of the period (HAS-540) |
 
 The unlock (HAS-515) sends one `POST /goform/formPostHandler` to the web page of the amplifier - a `multipart/form-data`
 form with a text file of a few bytes as the part `appFirmware` (`unlock.txt`) and the field `appFirmwareFile=Upload`.
@@ -147,6 +153,43 @@ The timeout of each television must be below the 25 s limit of the pass - the se
 Session starts and ends are INFO lines; a reading that could not be stored is a WARN at the first failure and an INFO
 when the writes of that television work again.
 
+## The treadmill
+
+The Shelly plug of the treadmill (TREADMILL, a Plug S Gen3) is read every 10 seconds with `Switch.GetStatus` of the
+switch 0 (HAS-540). **The belt works** while the relay is on and the draw (`apower`) is at least
+`media.treadmill.working-power`, 20 W - the plug draws about 4 W with the belt stopped and at least 34 W at its slowest
+speed. A reading without the draw or the energy counter, or no answer, is a failed reading: **it changes nothing**.
+
+- The belt working starts a session, or moves its last sight and adds what the energy counter (`aenergy.total`) counted
+  since; a counter that went back (the plug restarted) adds nothing for that step.
+- **A pause up to `media.treadmill.pause`, 3 minutes, does not split a session.** The first reading later than that
+  after the last sight - after a longer pause, the plug switched off, or a gap in the readings - ends the session at its
+  last sight. A session ends at the last reading that saw the belt work.
+- **A session belongs to the day it started on.** An open session not seen for longer than the pause is read as ended at
+  its last sight.
+
+`GET /home/media/treadmill` answers what is not known by leaving it out, never as off:
+
+| Field | Meaning |
+|---|---|
+| `powered` | the relay of the plug is on - only while the latest reading answered |
+| `working` | the belt works - only while the latest reading answered |
+| `power` | the draw of the plug (W) - only while the latest reading answered |
+| `readAt` | when that reading came (the local time of the house) |
+| `since` | the start of the session in progress - only while one lasts |
+| `todaySeconds` | the seconds of the sessions that started today, the one in progress up to its last sight |
+
+A session of `/sessions` has `id`, `startedAt`, `endedAt` (left out while it lasts), `seconds` (its pauses included)
+and `energyWh` (one decimal); a day of `/days` has `date`, `sessions`, `seconds` and `energyWh` - every day of the
+period, one without a session too. `from` and `to` are both included and cover at most 92 days:
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `INVALID_PERIOD` | `from` after `to`, or more than 92 days |
+
+A missing or malformed date is a `400` of the validation without a code. A failed reading and a failed write are each
+a WARN at the first failure and an INFO when they work again; session starts and ends are INFO lines.
+
 ## Database
 
 `home-automation-media`, owned by `doadmin` like every database of the cluster: the user of the services needs
@@ -158,6 +201,9 @@ Deployment is recreated, never rolled.
   when the state changed) and `last_checked_at` (every reading that answered); `television_session` - `started_at`,
   `last_seen_at` and `ended_at` (`NULL` while it lasts; at most one open session a television). Rehearsed on 2026-12-02 on
   a throwaway PostgreSQL that speaks SSL: applied to an empty schema, the second start found it up to date.
+- `V2` (HAS-540): `treadmill_session` - `started_at`, `last_seen_at`, `ended_at` (`NULL` while it lasts; at most one
+  open session), `energy_wh` and `last_energy_total` (the counter of the plug at the last sight). Rehearsed on
+  2026-12-03 on a throwaway PostgreSQL that speaks SSL: the image 0.7.0 applied V1 to an empty schema, the new build V2.
 - An open session whose last sight is older than 5 minutes is not known to go on - a Samsung without power reads `FAILED`
   and its session stays open until the television answers again.
 
@@ -174,6 +220,10 @@ Deployment is recreated, never rolled.
 | `media.televisions[0].timeout` | `PT5S` | one reading, the connection included (a bare number is seconds, 1 - 30 s) |
 | `media.televisions[1].address` | none - `television-sanctum-address`, required | the host of the Samsung on the LAN (optional port, 8001 when none) |
 | `media.televisions[1].timeout` | `PT5S` | one reading, the connection included |
+| `media.treadmill.address` | none - `treadmill-address`, required | the host of the plug of the treadmill on the LAN |
+| `media.treadmill.working-power` | `20` | the draw (W) at and above which the belt works (1 - 200) |
+| `media.treadmill.pause` | `PT3M` | a pause or a gap in the readings up to this long does not split a session (a bare number is seconds, 30 s - 30 min) |
+| `shelly.client.connect-timeout`, `shelly.client.response-timeout` | `2s`, `4s` | a call of the plug; together below the 8 s of a pass |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
 | `database.host`, `database.port`, `database.name`, `database.username` | `database-host`, `database-port`, `database-name`, `database-user` | the connection to `home-automation-media` |
 | `database.password` | none - `database-password`, required | the password of the user of the services |
@@ -189,11 +239,11 @@ service refuses to start without them (`cholewa.required-properties`).
 mvn verify
 ```
 
-needs a running Docker - the repository test runs against a PostgreSQL in Testcontainers; the other tests call a
-`MockWebServer`, never the amplifier or a television. The `local` Spring profile listens on port `6018` (Actuator `8018`)
+needs a running Docker - the repository tests run against a PostgreSQL in Testcontainers; the other tests call a
+`MockWebServer` or a mock, never the amplifier, a television or the plug. The `local` Spring profile listens on port `6018` (Actuator `8018`)
 and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
-`television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`, `television-sanctum-address` and
-the `database-*` variables. **A local unlock reaches the real amplifier, and a local run writes the database it is
+`television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`, `television-sanctum-address`,
+`treadmill-address` and the `database-*` variables. **A local unlock reaches the real amplifier, and a local run writes the database it is
 pointed at**:
 
 ```
