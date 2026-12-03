@@ -85,12 +85,12 @@ public class TelevisionTracker {
     private Mono<Void> track(final Television television) {
         return readers.get(television.vendor()).read(television)
             .filter(reading -> reading.state() != TelevisionState.FAILED)
-            .flatMap(reading -> record(television, reading))
+            .flatMap(reading -> store(television, reading))
             .onErrorResume(failure -> Mono.fromRunnable(() -> notStored(television, failure)));
     }
 
     //"now" is read when the reading came, inside the chain - never while the pass is built
-    private Mono<Void> record(final Television television, final TelevisionReading reading) {
+    private Mono<Void> store(final Television television, final TelevisionReading reading) {
         final LocalDateTime at = LocalDateTime.now(clock);
         final boolean powered = reading.state() == TelevisionState.ON;
         return repository.recordState(television.id(), powered, at)
@@ -112,10 +112,10 @@ public class TelevisionTracker {
     }
 
     private static void logged(final Television television, final SessionWrite write) {
-        if (write instanceof Start start) {
-            log.info("{} is on, its session started at {}", television, start.at());
-        } else if (write instanceof End end) {
-            log.info("{} session {} ended at {}", television, end.sessionId(), end.at());
+        if (write instanceof Start(int televisionId, LocalDateTime at)) {
+            log.info("{} is on, its session started at {}", television, at);
+        } else if (write instanceof End(long sessionId, LocalDateTime at)) {
+            log.info("{} session {} ended at {}", television, sessionId, at);
         }
     }
 
