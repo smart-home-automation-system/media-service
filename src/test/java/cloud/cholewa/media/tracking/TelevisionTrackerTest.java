@@ -10,6 +10,7 @@ import cloud.cholewa.media.config.TelevisionProperties.Television;
 import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
 import cloud.cholewa.media.television.TelevisionReader;
 import cloud.cholewa.media.television.TelevisionReading;
+import cloud.cholewa.media.television.WakeWatch;
 import cloud.cholewa.media.tracking.SessionWrite.End;
 import cloud.cholewa.media.tracking.SessionWrite.Seen;
 import cloud.cholewa.media.tracking.SessionWrite.Start;
@@ -54,6 +55,7 @@ class TelevisionTrackerTest {
 
     private final MovingClock clock = new MovingClock(AT.atZone(ZONE).toInstant(), ZONE);
     private final TelevisionStateRepository repository = mock(TelevisionStateRepository.class);
+    private final WakeWatch wakeWatch = mock(WakeWatch.class);
     private final Map<Integer, Mono<TelevisionReading>> readings = new ConcurrentHashMap<>();
     private final ListAppender<ILoggingEvent> trackerLog = new ListAppender<>();
     private TelevisionTracker sut;
@@ -66,7 +68,7 @@ class TelevisionTrackerTest {
         readings.put(LG.id(), Mono.just(TelevisionReading.off()));
         readings.put(SAMSUNG.id(), Mono.just(TelevisionReading.off()));
         sut = new TelevisionTracker(new TelevisionProperties(List.of(LG, SAMSUNG)),
-            List.of(reader(TelevisionVendor.LG), reader(TelevisionVendor.SAMSUNG)), repository, clock);
+            List.of(reader(TelevisionVendor.LG), reader(TelevisionVendor.SAMSUNG)), repository, wakeWatch, clock);
         trackerLog.start();
         ((Logger) LoggerFactory.getLogger(TelevisionTracker.class)).addAppender(trackerLog);
     }
@@ -86,6 +88,18 @@ class TelevisionTrackerTest {
         verify(repository).recordState(LG.id(), true, AT);
         verify(repository).recordState(SAMSUNG.id(), false, AT);
         verify(repository).write(new Start(LG.id(), AT));
+    }
+
+    //HAS-537: every reading tells the watch of a wake, a FAILED one too - a television that never answers is not on
+    @Test
+    void should_tell_every_reading_to_the_watch_of_a_wake() {
+        readings.put(LG.id(), Mono.just(TelevisionReading.on("HDMI_2")));
+        readings.put(SAMSUNG.id(), Mono.just(TelevisionReading.failed()));
+
+        sut.trackAll().as(StepVerifier::create).verifyComplete();
+
+        verify(wakeWatch).read(LG, TelevisionReading.on("HDMI_2"), AT);
+        verify(wakeWatch).read(SAMSUNG, TelevisionReading.failed(), AT);
     }
 
     //the scheduled method is called once and subscribed for every run: "now" is read at every run, never frozen
@@ -175,7 +189,7 @@ class TelevisionTrackerTest {
         final List<TelevisionReader> lgOnly = List.of(reader(TelevisionVendor.LG));
 
         assertThatIllegalStateException()
-            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, clock))
+            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, wakeWatch, clock))
             .withMessageContaining("No reader");
     }
 
@@ -188,7 +202,7 @@ class TelevisionTrackerTest {
         final List<TelevisionReader> lgOnly = List.of(reader(TelevisionVendor.LG));
 
         assertThatIllegalStateException()
-            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, clock))
+            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, wakeWatch, clock))
             .withMessageContaining("must be below PT25S");
     }
 
@@ -198,7 +212,7 @@ class TelevisionTrackerTest {
         final List<TelevisionReader> twoLg = List.of(reader(TelevisionVendor.LG), reader(TelevisionVendor.LG));
 
         assertThatIllegalStateException()
-            .isThrownBy(() -> new TelevisionTracker(properties, twoLg, repository, clock))
+            .isThrownBy(() -> new TelevisionTracker(properties, twoLg, repository, wakeWatch, clock))
             .withMessageContaining("Two readers of LG");
     }
 

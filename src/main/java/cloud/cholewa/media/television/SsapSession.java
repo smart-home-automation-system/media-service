@@ -55,7 +55,12 @@ final class SsapSession {
 
     //a request without a payload; the payload of its response, refused on an error or returnValue false
     Mono<JsonNode> request(final String uri) {
-        return send(SsapMessage.REQUEST, uri, null)
+        return request(uri, null);
+    }
+
+    //a request with its payload (switchInput, HAS-537); the payload of its response, refused as above
+    Mono<JsonNode> request(final String uri, final JsonNode payload) {
+        return send(SsapMessage.REQUEST, uri, payload)
             .flatMap(answer -> responded(uri, answer));
     }
 

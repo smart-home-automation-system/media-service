@@ -7,6 +7,7 @@ import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
 import cloud.cholewa.media.television.TelevisionReader;
 import cloud.cholewa.media.television.TelevisionReading;
 import cloud.cholewa.media.television.TelevisionReading.TelevisionState;
+import cloud.cholewa.media.television.WakeWatch;
 import cloud.cholewa.media.tracking.SessionWrite.End;
 import cloud.cholewa.media.tracking.SessionWrite.Start;
 import lombok.extern.slf4j.Slf4j;
@@ -42,12 +43,14 @@ public class TelevisionTracker {
     private final TelevisionProperties properties;
     private final Map<TelevisionVendor, TelevisionReader> readers;
     private final TelevisionStateRepository repository;
+    private final WakeWatch wakeWatch;
     private final Clock clock;
     //the televisions whose last reading could not be stored
     private final Set<Integer> storeFailing = ConcurrentHashMap.newKeySet();
 
     public TelevisionTracker(final TelevisionProperties properties, final List<TelevisionReader> readers,
-                             final TelevisionStateRepository repository, final Clock clock) {
+                             final TelevisionStateRepository repository, final WakeWatch wakeWatch,
+                             final Clock clock) {
         this.properties = properties;
         this.readers = readers.stream()
             .collect(Collectors.toUnmodifiableMap(TelevisionReader::vendor, Function.identity(), (one, another) -> {
@@ -55,6 +58,7 @@ public class TelevisionTracker {
                     + " and " + another.getClass().getSimpleName());
             }));
         this.repository = repository;
+        this.wakeWatch = wakeWatch;
         this.clock = clock;
         properties.televisions().forEach(this::checkTrackable);
     }
@@ -82,8 +86,10 @@ public class TelevisionTracker {
             .then();
     }
 
+    //every reading, FAILED included, tells the watch of a wake on its way (HAS-537)
     private Mono<Void> track(final Television television) {
         return readers.get(television.vendor()).read(television)
+            .doOnNext(reading -> wakeWatch.read(television, reading, LocalDateTime.now(clock)))
             .filter(reading -> reading.state() != TelevisionState.FAILED)
             .flatMap(reading -> store(television, reading))
             .onErrorResume(failure -> Mono.fromRunnable(() -> notStored(television, failure)));
