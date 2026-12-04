@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
- * The state of the television rule of the treadmill (HAS-538), the one row of {@code treadmill_rule} (V3).
+ * The state of the television rule of the treadmill (HAS-538), the one row of {@code treadmill_rule} (V3, V4).
  *
  * @param automation    the switch of the rule, on by default
  * @param lastOutput    the relay of the plug at the last reading that answered - {@code null} until the first one
@@ -21,14 +21,15 @@ public record RuleState(
     LocalDateTime lastWorkingAt
 ) {
 
-    //a rule in progress: a television follows the treadmill
+    //a rule in progress: a television follows the treadmill, or its plug is to be switched off after it
     boolean follows() {
         return phase != RulePhase.IDLE;
     }
 
-    //when the television is switched off unless the belt works before - only while the rule follows
+    //when the television is switched off unless the belt works before - only while a television follows the treadmill,
+    //not once it is off and the plug is next (HAS-584)
     LocalDateTime offAt(final Duration offAfter) {
-        return follows() ? lastWorkingAt.plus(offAfter) : null;
+        return follows() && phase != RulePhase.SWITCHING_PLUG_OFF ? lastWorkingAt.plus(offAfter) : null;
     }
 
     RuleState withLastOutput(final boolean output) {
@@ -41,7 +42,7 @@ public record RuleState(
             : new RuleState(automation, lastOutput, next, startedAt, lastWorkingAt);
     }
 
-    //the plug was switched on at this reading: a new rule, its 10 minutes counted from the switch-on
+    //the plug was switched on at this reading: a new rule, its off-after counted from the switch-on
     RuleState startedAt(final LocalDateTime at) {
         return new RuleState(automation, lastOutput, RulePhase.WAKING, at, at);
     }

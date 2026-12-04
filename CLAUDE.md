@@ -10,16 +10,17 @@ of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one r
 tracker that reads both every 30 s and stores their state and sessions; HAS-537 the commands of the LG (on through the
 wake of amx-service, off and the input over SSAP). HAS-540 reads the Shelly plug of the treadmill every 10 s and keeps
 its sessions (when the belt worked, how long, the energy); HAS-538 the television rule on top of it (the LG on with the
-treadmill, off 10 minutes after the belt stopped); HAS-535 the usage reads of the televisions for their cards on the
-dashboard (HAS-536).
+treadmill, off after the belt stopped - 5 minutes since HAS-584, 10 before); HAS-535 the usage reads of the televisions
+for their cards on the dashboard (HAS-536); HAS-584 the plug of the treadmill switched off after its television - the
+first command the service sends to a Shelly.
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538) and the usage reads of the televisions (HAS-535), and
-reviews them in IntelliJ.
+(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538), the usage reads of the televisions (HAS-535) and the plug after
+its television (HAS-584), and reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -27,6 +28,10 @@ reviews them in IntelliJ.
   `bl_index.asp` hung or healthy, and only port 80 is open.
 - **The unlock is a button only - never automatic** after the grid returns.
 - A service of its own (not amx-service) - decided, do not re-ask.
+- **Power is never taken from a working belt of the treadmill** (owner, 2026-12-04, HAS-584): "even at its slowest
+  speed - this must never happen". The plug is switched off only while the belt certainly stands, and every doubt - a
+  failed read, a draw above the standby one - leaves it on. Never loosen one of the three checks of `TreadmillRule`
+  (below) and never add a retry of the command.
 - **The service blocks nothing by a role or a permission** (owner, 2026-11-27, HAS-517 - a rule of the whole project, in
   `working-rules.md`): who is offered the button is the dashboard's - the administrator on the media page, and a resident
   granted `amplifier_unlock` (the owner gives it to one more member). The service only finds the member who pressed.
@@ -40,7 +45,7 @@ reviews them in IntelliJ.
   over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542); `amx-service` for the wake of the LG
   (`POST /home/amx/television/wake` over k8s DNS, `internal.service.amx`, from HAS-537 - amx-service >= 2.9.0 and the
   module `Gateway_SpringBoot_REST_nl3_1_0` on the Television master); the Shelly plug of the treadmill (TREADMILL, Plug S
-  Gen3) over its RPC (`Switch.GetStatus`, `media.treadmill.address`, from HAS-540).
+  Gen3) over its RPC (`Switch.GetStatus`, `media.treadmill.address`, from HAS-540; `Switch.Set` off, from HAS-584).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
   required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`), `shelly-client` 2.7.0 (`ShellyRpcClient` for the plug of the
   treadmill; its `ShellyGen1Client` and `ShellyMqttDecoder` beans come along unused).
@@ -206,7 +211,9 @@ reviews them in IntelliJ.
     the start. "Now" is read when the answer came. A reading without `apower` or `aenergy.total` is a failed one.
   - **`TreadmillPlug`** keeps the latest reading in memory (`PlugReading.Answered` - output, draw, energy counter,
     working - or `PlugReading.Failed`), empty after a start until the first reading: **the bean the television rule of
-    HAS-538 follows**, never a second read of the plug. A failed reading is kept there too and changes nothing else.
+    HAS-538 follows**, never a second read of the plug - but the one of the rule right before it switches the plug off
+    (HAS-584). A failed reading is kept there too and changes nothing else. It also keeps `lastWorkingAt()`, the last
+    reading of the tracker that saw the belt work (in memory, empty after a start).
   - **`TreadmillSessions`** decides without a database: the belt works (relay on and `apower` >=
     `media.treadmill.working-power`, 20 W) - a session starts, or its last sight moves and the steps of `aenergy.total`
     are added (a counter that went back adds nothing); the belt stopped or the plug off writes nothing; the first
@@ -226,27 +233,55 @@ reviews them in IntelliJ.
   `lg` of the list, never the Samsung - refused at the start) follows the plug of the treadmill:
   - **`TreadmillRule`** - a pass every 15 s (`initialDelay` 8 s) inside `ScheduledPass.bounded` with a limit of 12 s
     (the timeout of the television must be below it - refused at the start); it takes the latest reading of
-    `TreadmillPlug` (never a read of its own) and the state from the database. **A failed reading, or none, holds the
+    `TreadmillPlug` (no read of its own but the one right before the plug is switched off) and the state from the
+    database. **A failed reading, or none, holds the
     rule** - judged by the time of the reading, never the clock, so a plug that stops answering keeps the television on.
   - **`RuleDecision`** decides without a database: the switch-on of the plug (`last_output` false, then true - a first
     reading after a start of the pod is no switch-on) wakes the television through amx-service (`TelevisionWake`, told
     to `WakeWatch`); the next passes send `media.treadmill.input` (`HDMI_2`) until the television takes it, at most
     `INPUT_BOUND` (2 min) after the switch-on - then a WARN and `input failed`; the television is switched off once the
-    belt has not worked (`working` of the reading) for `media.treadmill.off-after` (PT10M) without a break, **counted from
+    belt has not worked (`working` of the reading) for `media.treadmill.off-after` (PT5M since HAS-584, the default of
+    the jar - the manifest does not set it) without a break, **counted from
     the switch-on too**; switching the plug off is no trigger of its own. The plug switched on again starts the rule
     again. **A television already on is switched and switched off like a woken one; one switched on by hand without a
     switch-on of the plug is never touched** (owner, 2026-12-03). An off not reached (503) is "off already".
   - **One command a pass; a wake and an off are sent once**: their state is stored before the command, so neither a pass
     cut while it waits nor a failing write repeats them; only the input is stored after its outcome and sent again.
+  - **The plug after its television** (HAS-584, `V4`, owner 2026-12-04): an off carried out - or "off already" - leads to
+    the phase `switching plug off`, and the next pass (about 15 s later, no second timer) ends the rule and switches the
+    relay off (`ShellyRpcClient.switchSet`, the switch `TreadmillTracker.SWITCH_ID`), also when the belt never started.
+    **An off the television refused or did not answer in time (502 / 504) ends the rule with the plug left on** - a WARN.
+    The off of the television is stored as the end of the rule first and as "the plug is next" only once it was carried
+    out, so a pass cut in between never leads to the plug. With the switch off, or for a plug whose switch-on the rule
+    did not follow, nothing is touched.
+  - **The three checks before `Switch.Set`** (the owner's rule above): (1) `RuleDecision` - the latest reading of
+    `TreadmillPlug` shows the relay on, not working and a draw below `media.treadmill.standby-power` (8 W; standby is
+    3.8 - 4.6 W, a belt that starts or stops draws 12 - 55 W for 4 - 9 s, the slowest speed 34 - 47 W - HAS-532), else
+    `KEEP_PLUG_ON`; (2) `TreadmillPlug.lastWorkingAt()` - no reading of the tracker saw the belt work within `off-after`
+    (the tracker reads every 10 s, the rule passes every 15 s, so a pass does not meet every reading); (3) a read of the
+    rule's own right before the command (`Switch.GetStatus`, cut after `PLUG_READ_LIMIT` 4 s) shows the relay on and a
+    draw below `standby-power`. A failed, late or incomplete read sends nothing. The command is sent once; a plug that
+    did not take it is a WARN and stays as it is. **A plug that took it is stored with `last_output` false** after the
+    command, so switching it on again right away is a switch-on like any other; a reading that came within a whole
+    Shelly call of the switch-off may have been taken before it and holds the rule (`plugSwitchedOffAt`, in memory -
+    found by `/code-review`). Refused at the start: `standby-power` not below `working-power`, and
+    `PLUG_READ_LIMIT` plus a whole Shelly call not below the limit of the pass.
+  - What follows from "a failed reading holds the rule": a plug that stops answering in `switching plug off` keeps that
+    phase until it answers again, and is judged then by the same three checks. `lastWorkingAt()` of `TreadmillPlug` is
+    in memory - after a start of the pod the stored last sight of the rule decides alone. A rollback below 0.11.0 while
+    the row holds `switching_plug_off` (15 s at a time) would not read the phase - set the row to `idle` first.
   - `treadmill_rule`: one row (`id` 1, inserted by V3) - `automation` (the switch, on by default), `last_output`,
-    `phase` (`idle`, `waking`, `switching_input`, `following`, `input_failed`; answered as `idle`, `waking`,
-    `switching input`, `following`, `input failed`), `started_at`, `last_working_at` (both `NULL` while idle - CHECKs).
+    `phase` (`idle`, `waking`, `switching_input`, `following`, `input_failed`, `switching_plug_off` - V4 replaced the
+    CHECK of the phase; answered as `idle`, `waking`, `switching input`, `following`, `input failed`,
+    `switching plug off`), `started_at`, `last_working_at` (both `NULL` while idle - CHECKs).
     The pass never writes the switch and keeps its phase only while the switch is on (`CASE WHEN automation`), so a rule
-    switched off between the read and the write of a pass stays ended.
-  - `GET /treadmill` answers `rule` (`automation`, `phase`, `since` and `offAt` while a television follows);
+    switched off between the read and the write of a pass stays ended. **A new phase is a new text in the dashboard**
+    (`treadmill-rule-views.ts`; an unknown one is printed as it came).
+  - `GET /treadmill` answers `rule` (`automation`, `phase`, `since` while the rule is in progress, `offAt` while a
+    television follows - left out in `switching plug off`);
     `PUT /treadmill/automation` `{"enabled": true|false}` - 400 `INVALID_AUTOMATION` without it; switched off, a rule in
-    progress ends and the television is left as it is; switched on, nothing starts before the next switch-on of the plug.
-    Answers the rule. Both an INFO line.
+    progress ends and the television and the plug are left as they are; switched on, nothing starts before the next
+    switch-on of the plug. Answers the rule. Both an INFO line.
 - **Recreate, never rolled** (since HAS-534): the trackers and the rule write the database, so two pods would race on
   the open session and switch the television twice. The guard of one unlock lives in the pod.
 - **`MediaServiceApplicationTest` pins the cluster ports, the probe groups and the exposure** - a 404 on the readiness

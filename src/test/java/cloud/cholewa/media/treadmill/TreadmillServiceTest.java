@@ -29,7 +29,7 @@ class TreadmillServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 3, 19, 30, 0);
     private static final LocalDate TODAY = NOW.toLocalDate();
     private static final TreadmillProperties PROPERTIES =
-        new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(10));
+        new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0);
     private static final RuleState IDLE = new RuleState(true, false, RulePhase.IDLE, null, null);
     private static final TreadmillRuleResponse IDLE_RULE = new TreadmillRuleResponse(true, RulePhase.IDLE, null, null);
 
@@ -127,7 +127,19 @@ class TreadmillServiceTest {
 
         sut.status().as(StepVerifier::create)
             .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0,
-                new TreadmillRuleResponse(true, RulePhase.FOLLOWING, NOW.minusMinutes(30), NOW.plusMinutes(8))))
+                new TreadmillRuleResponse(true, RulePhase.FOLLOWING, NOW.minusMinutes(30), NOW.plusMinutes(3))))
+            .verifyComplete();
+    }
+
+    //HAS-584: the television is off and the plug is next - no "the television goes off at" any more
+    @Test
+    void should_tell_no_off_of_the_television_while_the_plug_is_next() {
+        when(ruleRepository.state()).thenReturn(Mono.just(
+            new RuleState(true, true, RulePhase.SWITCHING_PLUG_OFF, NOW.minusMinutes(30), NOW.minusMinutes(5))));
+
+        sut.status().as(StepVerifier::create)
+            .expectNext(new TreadmillStatusResponse(null, null, null, null, null, 0,
+                new TreadmillRuleResponse(true, RulePhase.SWITCHING_PLUG_OFF, NOW.minusMinutes(30), null)))
             .verifyComplete();
     }
 

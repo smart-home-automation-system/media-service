@@ -19,8 +19,8 @@ import reactor.test.StepVerifier;
 
 import java.time.LocalDateTime;
 
-//The SQL of the television rule of the treadmill (HAS-538, V3) against a PostgreSQL in Docker, on the row the migration
-//inserts. Without a Docker the test fails
+//The SQL of the television rule of the treadmill (HAS-538, V3; the phase of HAS-584, V4) against a PostgreSQL in Docker,
+//on the row the migration inserts. Without a Docker the test fails
 @DataR2dbcTest
 @Testcontainers
 @ActiveProfiles("test")
@@ -73,11 +73,11 @@ class TreadmillRuleRepositoryTest {
             .verifyComplete();
     }
 
-    //every phase is stored and read back as it was written
+    //every phase is stored and read back as it was written - the one of V4 too (the plug after its television)
     @Test
     void should_save_the_state_of_the_rule() {
         for (final RulePhase phase : new RulePhase[]{RulePhase.WAKING, RulePhase.SWITCHING_INPUT, RulePhase.FOLLOWING,
-            RulePhase.INPUT_FAILED}) {
+            RulePhase.INPUT_FAILED, RulePhase.SWITCHING_PLUG_OFF}) {
             final RuleState state = new RuleState(true, true, phase, AT, AT.plusMinutes(3));
             sut.save(state).as(StepVerifier::create).verifyComplete();
             sut.state().as(StepVerifier::create).expectNext(state).verifyComplete();
@@ -126,6 +126,8 @@ class TreadmillRuleRepositoryTest {
     @Test
     void should_refuse_a_second_row_and_a_phase_without_its_times() {
         databaseClient.sql("INSERT INTO treadmill_rule (id, automation, phase) VALUES (2, TRUE, 'idle')")
+            .then().as(StepVerifier::create).verifyError(DataIntegrityViolationException.class);
+        databaseClient.sql("UPDATE treadmill_rule SET phase = 'switching_plug_off'")
             .then().as(StepVerifier::create).verifyError(DataIntegrityViolationException.class);
         databaseClient.sql("UPDATE treadmill_rule SET phase = 'following'")
             .then().as(StepVerifier::create).verifyError(DataIntegrityViolationException.class);

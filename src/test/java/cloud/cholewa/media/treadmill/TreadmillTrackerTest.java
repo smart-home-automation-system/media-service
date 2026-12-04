@@ -44,7 +44,7 @@ class TreadmillTrackerTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 12, 3, 19, 0, 0);
     private static final String ADDRESS = "192.0.2.36";
     private static final TreadmillProperties PROPERTIES =
-        new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(10));
+        new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0);
     private static final ShellyTimeouts TIMEOUTS = new ShellyTimeouts(Duration.ofSeconds(2), Duration.ofSeconds(4));
 
     private final MovingClock clock = new MovingClock(AT.atZone(ZONE).toInstant(), ZONE);

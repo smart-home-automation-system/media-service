@@ -34,7 +34,8 @@ public class TreadmillTracker {
     //below the delay of 10 s; a whole call of the plug (connect and response, shelly.client.*) must be below it
     static final Duration LIMIT = Duration.ofSeconds(8);
 
-    private static final int SWITCH_ID = 0;
+    //the one switch of the plug - read here, switched off by the television rule (HAS-584)
+    static final int SWITCH_ID = 0;
 
     private final TreadmillProperties properties;
     private final ShellyRpcClient shellyRpcClient;
