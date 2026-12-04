@@ -6,8 +6,10 @@ import cloud.cholewa.media.error.AmplifierError;
 import cloud.cholewa.media.error.AmplifierException;
 import cloud.cholewa.media.error.TelevisionError;
 import cloud.cholewa.media.error.TelevisionException;
+import cloud.cholewa.media.error.InvalidPeriodException;
 import cloud.cholewa.media.error.TreadmillError;
 import cloud.cholewa.media.error.TreadmillException;
+import cloud.cholewa.media.error.UsageError;
 import org.springframework.boot.autoconfigure.web.WebProperties;
 import org.springframework.boot.webflux.error.ErrorAttributes;
 import org.springframework.context.ApplicationContext;
@@ -67,8 +69,8 @@ public class ExceptionHandlerConfig {
                 new DomainExceptionProcessor(GATEWAY_TIMEOUT, TelevisionError.TELEVISION_TIMEOUT)),
             entry(TelevisionException.WakeFailed.class,
                 new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.WAKE_FAILED)),
-            entry(TreadmillException.InvalidPeriod.class,
-                new DomainExceptionProcessor(BAD_REQUEST, TreadmillError.INVALID_PERIOD)),
+            entry(InvalidPeriodException.class,
+                new DomainExceptionProcessor(BAD_REQUEST, UsageError.INVALID_PERIOD)),
             entry(TreadmillException.InvalidAutomation.class,
                 new DomainExceptionProcessor(BAD_REQUEST, TreadmillError.INVALID_AUTOMATION))
         ));

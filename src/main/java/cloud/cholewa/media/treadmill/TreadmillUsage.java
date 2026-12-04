@@ -1,5 +1,6 @@
 package cloud.cholewa.media.treadmill;
 
+import cloud.cholewa.media.usage.UsagePeriod;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 

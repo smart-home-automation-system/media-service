@@ -29,9 +29,10 @@ import java.util.stream.Collectors;
 //The state of the televisions (HAS-534): every television of media.televisions[] read every 30 s through the reader of
 //its vendor, all at once and each on its own - a television that hangs until its timeout never holds the other. A reading
 //that answered is the current row of television_state and a step of its sessions (TelevisionSessions); a FAILED reading
-//is not known and changes nothing - not even last_checked_at. The database is the state: nothing is kept in memory, so a
-//restart within the gap of 5 minutes continues the open session. A failed write is a WARN at the first failure of a
-//television and an INFO when its writes work again, never one a pass
+//is not known and changes nothing - not even last_checked_at. The database is the state: nothing of it is kept in memory,
+//so a restart within the gap of 5 minutes continues the open session (only the input of the latest reading is, for GET
+//televisions - TelevisionInputs, HAS-535). A failed write is a WARN at the first failure of a television and an INFO when
+//its writes work again, never one a pass
 @Slf4j
 @Component
 public class TelevisionTracker {
@@ -44,13 +45,14 @@ public class TelevisionTracker {
     private final Map<TelevisionVendor, TelevisionReader> readers;
     private final TelevisionStateRepository repository;
     private final WakeWatch wakeWatch;
+    private final TelevisionInputs inputs;
     private final Clock clock;
     //the televisions whose last reading could not be stored
     private final Set<Integer> storeFailing = ConcurrentHashMap.newKeySet();
 
     public TelevisionTracker(final TelevisionProperties properties, final List<TelevisionReader> readers,
                              final TelevisionStateRepository repository, final WakeWatch wakeWatch,
-                             final Clock clock) {
+                             final TelevisionInputs inputs, final Clock clock) {
         this.properties = properties;
         this.readers = readers.stream()
             .collect(Collectors.toUnmodifiableMap(TelevisionReader::vendor, Function.identity(), (one, another) -> {
@@ -59,6 +61,7 @@ public class TelevisionTracker {
             }));
         this.repository = repository;
         this.wakeWatch = wakeWatch;
+        this.inputs = inputs;
         this.clock = clock;
         properties.televisions().forEach(this::checkTrackable);
     }
@@ -86,13 +89,19 @@ public class TelevisionTracker {
             .then();
     }
 
-    //every reading, FAILED included, tells the watch of a wake on its way (HAS-537)
+    //every reading, FAILED included, tells the watch of a wake on its way (HAS-537) and the inputs answered by GET
+    //televisions (HAS-535)
     private Mono<Void> track(final Television television) {
         return readers.get(television.vendor()).read(television)
-            .doOnNext(reading -> wakeWatch.read(television, reading, clock.instant()))
+            .doOnNext(reading -> read(television, reading))
             .filter(reading -> reading.state() != TelevisionState.FAILED)
             .flatMap(reading -> store(television, reading))
             .onErrorResume(failure -> Mono.fromRunnable(() -> notStored(television, failure)));
+    }
+
+    private void read(final Television television, final TelevisionReading reading) {
+        wakeWatch.read(television, reading, clock.instant());
+        inputs.read(television, reading);
     }
 
     //"now" is read when the reading came, inside the chain - never while the pass is built

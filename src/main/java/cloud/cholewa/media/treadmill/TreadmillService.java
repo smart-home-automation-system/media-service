@@ -2,6 +2,7 @@ package cloud.cholewa.media.treadmill;
 
 import cloud.cholewa.media.config.TreadmillProperties;
 import cloud.cholewa.media.error.TreadmillException;
+import cloud.cholewa.media.usage.UsagePeriod;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

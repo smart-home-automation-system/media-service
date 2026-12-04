@@ -56,6 +56,7 @@ class TelevisionTrackerTest {
     private final MovingClock clock = new MovingClock(AT.atZone(ZONE).toInstant(), ZONE);
     private final TelevisionStateRepository repository = mock(TelevisionStateRepository.class);
     private final WakeWatch wakeWatch = mock(WakeWatch.class);
+    private final TelevisionInputs inputs = new TelevisionInputs();
     private final Map<Integer, Mono<TelevisionReading>> readings = new ConcurrentHashMap<>();
     private final ListAppender<ILoggingEvent> trackerLog = new ListAppender<>();
     private TelevisionTracker sut;
@@ -68,7 +69,7 @@ class TelevisionTrackerTest {
         readings.put(LG.id(), Mono.just(TelevisionReading.off()));
         readings.put(SAMSUNG.id(), Mono.just(TelevisionReading.off()));
         sut = new TelevisionTracker(new TelevisionProperties(List.of(LG, SAMSUNG)),
-            List.of(reader(TelevisionVendor.LG), reader(TelevisionVendor.SAMSUNG)), repository, wakeWatch, clock);
+            List.of(reader(TelevisionVendor.LG), reader(TelevisionVendor.SAMSUNG)), repository, wakeWatch, inputs, clock);
         trackerLog.start();
         ((Logger) LoggerFactory.getLogger(TelevisionTracker.class)).addAppender(trackerLog);
     }
@@ -100,6 +101,23 @@ class TelevisionTrackerTest {
 
         verify(wakeWatch).read(LG, TelevisionReading.on("HDMI_2"), AT.atZone(ZONE).toInstant());
         verify(wakeWatch).read(SAMSUNG, TelevisionReading.failed(), AT.atZone(ZONE).toInstant());
+    }
+
+    //HAS-535: the input of a reading on is kept for GET /televisions; off forgets it, a FAILED reading changes nothing
+    @Test
+    void should_keep_the_input_of_the_latest_reading() {
+        readings.put(LG.id(), Mono.just(TelevisionReading.on("HDMI_2")));
+        sut.trackAll().as(StepVerifier::create).verifyComplete();
+        assertThat(inputs.input(LG.id())).contains("HDMI_2");
+
+        readings.put(LG.id(), Mono.just(TelevisionReading.failed()));
+        sut.trackAll().as(StepVerifier::create).verifyComplete();
+        assertThat(inputs.input(LG.id())).contains("HDMI_2");
+
+        readings.put(LG.id(), Mono.just(TelevisionReading.off()));
+        sut.trackAll().as(StepVerifier::create).verifyComplete();
+        assertThat(inputs.input(LG.id())).isEmpty();
+        assertThat(inputs.input(SAMSUNG.id())).isEmpty();
     }
 
     //the scheduled method is called once and subscribed for every run: "now" is read at every run, never frozen
@@ -189,7 +207,7 @@ class TelevisionTrackerTest {
         final List<TelevisionReader> lgOnly = List.of(reader(TelevisionVendor.LG));
 
         assertThatIllegalStateException()
-            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, wakeWatch, clock))
+            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, wakeWatch, inputs, clock))
             .withMessageContaining("No reader");
     }
 
@@ -202,7 +220,7 @@ class TelevisionTrackerTest {
         final List<TelevisionReader> lgOnly = List.of(reader(TelevisionVendor.LG));
 
         assertThatIllegalStateException()
-            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, wakeWatch, clock))
+            .isThrownBy(() -> new TelevisionTracker(properties, lgOnly, repository, wakeWatch, inputs, clock))
             .withMessageContaining("must be below PT25S");
     }
 
@@ -212,7 +230,7 @@ class TelevisionTrackerTest {
         final List<TelevisionReader> twoLg = List.of(reader(TelevisionVendor.LG), reader(TelevisionVendor.LG));
 
         assertThatIllegalStateException()
-            .isThrownBy(() -> new TelevisionTracker(properties, twoLg, repository, wakeWatch, clock))
+            .isThrownBy(() -> new TelevisionTracker(properties, twoLg, repository, wakeWatch, inputs, clock))
             .withMessageContaining("Two readers of LG");
     }
 
