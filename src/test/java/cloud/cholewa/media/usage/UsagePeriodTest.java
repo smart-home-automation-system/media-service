@@ -24,19 +24,21 @@ class UsagePeriodTest {
     @Test
     void should_take_a_period_of_92_days_at_most() {
         final LocalDate from = LocalDate.of(2026, 9, 3);
+        final LocalDate tooLate = from.plusDays(92);
 
         assertThat(new UsagePeriod(from, from.plusDays(91)).to()).isEqualTo(from.plusDays(91));
         assertThatExceptionOfType(InvalidPeriodException.class)
-            .isThrownBy(() -> new UsagePeriod(from, from.plusDays(92)))
+            .isThrownBy(() -> new UsagePeriod(from, tooLate))
             .withMessageContaining("at most 92 days");
     }
 
     @Test
     void should_refuse_a_period_that_ends_before_it_starts() {
         final LocalDate day = LocalDate.of(2026, 12, 3);
+        final LocalDate dayBefore = day.minusDays(1);
 
         assertThatExceptionOfType(InvalidPeriodException.class)
-            .isThrownBy(() -> new UsagePeriod(day, day.minusDays(1)))
+            .isThrownBy(() -> new UsagePeriod(day, dayBefore))
             .withMessageContaining("is after");
     }
 }
