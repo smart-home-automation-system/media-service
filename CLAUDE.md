@@ -10,14 +10,15 @@ of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one r
 tracker that reads both every 30 s and stores their state and sessions; HAS-537 the commands of the LG (on through the
 wake of amx-service, off and the input over SSAP). HAS-540 reads the Shelly plug of the treadmill every 10 s and keeps
 its sessions (when the belt worked, how long, the energy); HAS-538 the television rule on top of it (the LG on with the
-treadmill, off 10 minutes after the belt stopped); the usage reads of the televisions (HAS-535) come next.
+treadmill, off 10 minutes after the belt stopped); HAS-535 the usage reads of the televisions for their cards on the
+dashboard (HAS-536).
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540) and its television rule (HAS-538), and
+(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538) and the usage reads of the televisions (HAS-535), and
 reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
@@ -177,6 +178,28 @@ reviews them in IntelliJ.
     across the change of the clocks is split (spring) or has times out of order (autumn) - no `CHECK` on their order.
   - `SchedulingConfig` under `@Profile("!test")`, Flyway off in `test`: a context test never reads a television nor
     writes a database.
+- **The usage reads of the televisions** (HAS-535, `TelevisionUsageController` -> `TelevisionUsageService` ->
+  `TelevisionUsageRepository`, package `tracking`; the commands stay in `TelevisionController`, same prefix):
+  - `GET /televisions` - every television of the list in its order: `id`, `vendor` (`lg` / `samsung`), `room`, `state`
+    (`on` / `off`), `since`, `checkedAt`, `input`, `todaySeconds`. **Missing is never off**: `state`, `since` and `input`
+    are left out before the first reading that answered and while `last_checked_at` is older than `TelevisionSessions.GAP`
+    (5 min); `checkedAt` only before the first. **`since` while on is the start of the open session** (joined in the
+    state read), not `changed_at`: a gap ends a session and starts a new one without a change of `powered` (found by
+    `/code-review`). `input` comes from `TelevisionInputs` - the tracker hands it every reading (an off reading, or on
+    without an input, forgets it; `FAILED` changes nothing); in memory only, the one part of a reading not stored.
+  - `GET /televisions/{id}/sessions?from=&to=` and `/days?from=&to=` - 404 `UNKNOWN_TELEVISION` first, then the period
+    (`UsagePeriod`, now in package `usage`, shared with the treadmill: 400 `INVALID_PERIOD` of `UsageError`, pinned by
+    `UsageErrorTest` - moved out of `TreadmillError` in HAS-535, the code answered unchanged). The sessions with time in
+    the period (one that crossed into it included), `seconds` the whole session; `endedAt` left out while it lasts, an
+    open session not seen for longer than the gap answered as ended at its last sight. **The days split a session at
+    midnight** (unlike the treadmill), every day of the period, `sessions` the ones with time that day.
+  - **The time is computed in SQL** (Jira): a session that has not ended counts up to `last_seen_at`; the lengths are
+    taken `AT TIME ZONE` the zone of the clock bean (`Europe/Warsaw` of the image), so the hour skipped in spring is not
+    counted, and a session out of order in autumn counts 0 (`GREATEST(0, ...)`) and is not counted on its day. The day
+    parts go through a CTE joined `LEFT` to the days - `LEAST` / `GREATEST` skip a `NULL`, so an empty day computed on
+    the bare `LEFT JOIN` read 86 400 s (found by `TelevisionUsageRepositoryTest`). PostgreSQL only - the test runs on
+    Testcontainers.
+  - The statements of a read run one after the other (`concatMap`, `zipWhen`) - the pool of 2 is shared.
 - **The treadmill** (package `treadmill`, HAS-540, `V2`):
   - **`TreadmillTracker`** reads the plug every 10 s (`initialDelay` 5 s) inside `ScheduledPass.bounded` with a limit of
     8 s; a whole Shelly call (`shelly.client.connect-timeout` 2 s + `response-timeout` 4 s) must be below it - refused at
@@ -195,7 +218,7 @@ reviews them in IntelliJ.
   - **The reads** (`TreadmillController` -> `TreadmillService`): `GET /treadmill` (`powered`, `working`, `power`,
     `readAt` only while the latest reading answered; `since` - the start of the session in progress; `todaySeconds`),
     `GET /treadmill/sessions?from=&to=` and `GET /treadmill/days?from=&to=` (dates of the house, both included, at most 92
-    days - 400 `INVALID_PERIOD`, `TreadmillError` pinned by `TreadmillErrorTest`; every day of the period, an empty one
+    days - 400 `INVALID_PERIOD` of `UsageError` since HAS-535; every day of the period, an empty one
     too). **A session belongs to the day it started on.** An open session not seen for longer than the pause is read as
     ended at its last sight (the plug stopped answering - the tracker ends it at its next answer). `rule` (HAS-538) is
     the television rule and its switch.

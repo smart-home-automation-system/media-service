@@ -1,6 +1,7 @@
 package cloud.cholewa.media.treadmill;
 
 import cloud.cholewa.media.config.TreadmillProperties;
+import cloud.cholewa.media.error.InvalidPeriodException;
 import cloud.cholewa.media.error.TreadmillException;
 import cloud.cholewa.media.treadmill.PlugReading.Answered;
 import cloud.cholewa.media.treadmill.PlugReading.Failed;
@@ -111,9 +112,9 @@ class TreadmillServiceTest {
     @Test
     void should_refuse_an_invalid_period() {
         sut.sessions(TODAY, TODAY.minusDays(1)).as(StepVerifier::create)
-            .verifyError(TreadmillException.InvalidPeriod.class);
+            .verifyError(InvalidPeriodException.class);
         sut.days(TODAY.minusDays(92), TODAY).as(StepVerifier::create)
-            .verifyError(TreadmillException.InvalidPeriod.class);
+            .verifyError(InvalidPeriodException.class);
 
         verifyNoInteractions(repository);
     }

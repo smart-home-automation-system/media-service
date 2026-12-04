@@ -1,14 +1,16 @@
-package cloud.cholewa.media.treadmill;
+package cloud.cholewa.media.usage;
 
-import cloud.cholewa.media.error.TreadmillException;
+import cloud.cholewa.media.error.InvalidPeriodException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
 /**
- * The days a read of the treadmill covers (HAS-540), {@code from} and {@code to} both included, at most
- * {@link #LONGEST} days. A session belongs to the day it started on.
+ * The days a usage read covers - of the treadmill (HAS-540) and of a television (HAS-535) - {@code from} and {@code to}
+ * both included, at most {@link #LONGEST} days; 400 {@code INVALID_PERIOD} otherwise. Which day a session counts on is
+ * the rule of each read: a session of the treadmill belongs to the day it started on, the time of a television is split
+ * at midnight.
  */
 public record UsagePeriod(LocalDate from, LocalDate to) {
 
@@ -16,10 +18,10 @@ public record UsagePeriod(LocalDate from, LocalDate to) {
 
     public UsagePeriod {
         if (from.isAfter(to)) {
-            throw new TreadmillException.InvalidPeriod("from " + from + " is after to " + to);
+            throw new InvalidPeriodException("from " + from + " is after to " + to);
         }
         if (days(from, to) > LONGEST) {
-            throw new TreadmillException.InvalidPeriod("A period has at most " + LONGEST + " days, from " + from
+            throw new InvalidPeriodException("A period has at most " + LONGEST + " days, from " + from
                 + " to " + to + " has " + days(from, to));
         }
     }

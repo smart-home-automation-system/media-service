@@ -14,6 +14,6 @@ class TreadmillErrorTest {
     @Test
     void should_keep_the_names_of_the_codes() {
         assertThat(Arrays.stream(TreadmillError.values()).map(Enum::name))
-            .containsExactly("INVALID_PERIOD", "INVALID_AUTOMATION");
+            .containsExactly("INVALID_AUTOMATION");
     }
 }

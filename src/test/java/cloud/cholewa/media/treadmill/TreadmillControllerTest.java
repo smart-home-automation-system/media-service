@@ -1,6 +1,7 @@
 package cloud.cholewa.media.treadmill;
 
 import cloud.cholewa.media.config.ExceptionHandlerConfig;
+import cloud.cholewa.media.error.InvalidPeriodException;
 import cloud.cholewa.media.error.TreadmillException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -96,7 +97,7 @@ class TreadmillControllerTest {
     @Test
     void should_answer_an_invalid_period_with_its_code() {
         when(treadmillService.days(any(), any()))
-            .thenReturn(Flux.error(new TreadmillException.InvalidPeriod("A period has at most 92 days")));
+            .thenReturn(Flux.error(new InvalidPeriodException("A period has at most 92 days")));
 
         webTestClient.get().uri("/treadmill/days?from=2026-01-01&to=2026-12-03")
             .exchange()
