@@ -35,8 +35,8 @@ service can read the LG over SSAP (on with its input, off, or failed), since HAS
 off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions; since HAS-537 a member of the
 household switches the LG on and off and chooses its input; since HAS-540 it reads the Shelly plug of the treadmill every
 10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took; since HAS-538
-the LG follows the treadmill - on with its plug, off 10 minutes after the belt stopped. The usage reads of the televisions
-come with the next task of the epic.
+the LG follows the treadmill - on with its plug, off 10 minutes after the belt stopped; since HAS-535 the dashboard reads
+the state of each television, its time today, its sessions and its days.
 
 - Its own database `home-automation-media` (since HAS-534), no broker. Calls `database-service` (the household
   profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS, and the Shelly plug of the treadmill on the
@@ -53,6 +53,9 @@ come with the next task of the epic.
 | `POST` | `/home/media/amplifier/unlock?source=dashboard&member=<name>` | `202` once the amplifier took the file |
 | `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television switched off, or for `on` once the Television master took the wake (HAS-537) |
 | `POST` | `/home/media/televisions/{id}/input?input=<input>&source=dashboard&member=<name>` | `202` once the television switched to the input (HAS-537) |
+| `GET` | `/home/media/televisions` | every television: its state, since when, its input and its time today (HAS-535) |
+| `GET` | `/home/media/televisions/{id}/sessions?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the sessions of a television with time in the period (HAS-535) |
+| `GET` | `/home/media/televisions/{id}/days?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the time of a television on every day of the period (HAS-535) |
 | `GET` | `/home/media/treadmill` | the treadmill now: the latest reading of its plug, today's use (HAS-540) and the television rule (HAS-538) |
 | `PUT` | `/home/media/treadmill/automation` | the switch of the television rule, `{"enabled": true\|false}` - answers the rule (HAS-538) |
 | `GET` | `/home/media/treadmill/sessions?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the sessions that started in the period (HAS-540) |
@@ -154,6 +157,41 @@ is unknown and changes nothing**.
 The timeout of each television must be below the 25 s limit of the pass - the service refuses to start otherwise.
 Session starts and ends are INFO lines; a reading that could not be stored is a WARN at the first failure and an INFO
 when the writes of that television work again.
+
+## The usage of the televisions
+
+`GET /home/media/televisions` answers every television of `media.televisions[]` in its order (HAS-535). A television has no
+name of its own - the dashboard titles it by its vendor and its room. What is not known is left out, never sent as off:
+
+| Field | Meaning |
+|---|---|
+| `id`, `vendor`, `room` | the television of the list - `lg` or `samsung`, a room of the registry (`bedroom`, `sanctum`) |
+| `state` | `on` or `off` - left out before the first reading that answered and while the latest one is older than 5 minutes (a Samsung without power reads failed) |
+| `since` | with `state`: while on the start of the session in progress, while off the reading that saw the change |
+| `checkedAt` | the latest reading that answered (the local time of the house) - left out before the first |
+| `input` | with `state` on, the input the latest reading gave (`HDMI_2`, or the id of an application) - the LG gives it, the Samsung never; kept in memory, so not known for up to 30 s after a start |
+| `todaySeconds` | the time on today, from midnight |
+
+A session of `/televisions/{id}/sessions` has `id`, `startedAt`, `endedAt` (left out while it lasts) and `seconds` (the
+whole session, also the part outside the period); the sessions with time in the period are answered, one that crossed
+into it included. A day of `/televisions/{id}/days` has `date`, `sessions` (those with time on that day) and `seconds` -
+every day of the period, one without use too. **The time is split at midnight**, so a session across midnight counts on
+both days - unlike the treadmill. The time is computed in SQL:
+
+- A session that has not ended counts up to its last sight; one not seen for longer than 5 minutes is not known to go on
+  (a Samsung without power) and is answered as ended there, as the tracker ends it at the next reading that answers.
+- The times are the local time of the house; a length is counted in its zone, so the hour the clocks skip in spring is
+  not counted, and a session whose times read out of order the night they go back counts as nothing.
+- One reading of the LG that timed out is off, so a hiccup of its Wi-Fi splits a session in two.
+
+`from` and `to` are both included and cover at most 92 days:
+
+| Status | Code | When |
+|---|---|---|
+| `404` | `UNKNOWN_TELEVISION` | no television has the id - judged before the period |
+| `400` | `INVALID_PERIOD` | `from` after `to`, or more than 92 days |
+
+A missing or malformed date, or an id below 1, is a `400` of the validation without a code.
 
 ## The treadmill
 
