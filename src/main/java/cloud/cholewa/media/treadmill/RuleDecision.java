@@ -73,9 +73,8 @@ record RuleDecision(RuleAction action, RuleState next, RuleState ifFailed) {
         if (!reading.output()) {
             return none(ended);
         }
-        return standing(reading.output(), reading.power(), standbyPower) && !reading.working()
-            ? same(RuleAction.PLUG_OFF, ended)
-            : same(RuleAction.KEEP_PLUG_ON, ended);
+        final boolean certainlyStanding = standing(reading.output(), reading.power(), standbyPower) && !reading.working();
+        return same(certainlyStanding ? RuleAction.PLUG_OFF : RuleAction.KEEP_PLUG_ON, ended);
     }
 
     private static RuleDecision input(final RuleState judged, final Answered reading) {
