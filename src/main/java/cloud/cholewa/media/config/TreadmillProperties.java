@@ -27,7 +27,12 @@ import java.time.temporal.ChronoUnit;
  * follows the treadmill, an {@code lg} (the Samsung is never part of the rule - checked at the start); {@code input} - the
  * input it is switched to, as the LG names it ({@code HDMI_2}, owner 2026-12-03); {@code offAfter} - the television is
  * switched off once the belt has not worked for this long without a break, counted from the switch-on of the plug too (a
- * bare number is seconds, 1 - 60 min; 10 minutes, owner 2026-11-28).
+ * bare number is seconds, 1 - 60 min; 5 minutes, owner 2026-12-04 - 10 minutes before HAS-584).
+ * <p>
+ * The plug after the television (HAS-584): {@code standbyPower} - the draw (W) below which the belt certainly stands; the
+ * rule switches the plug off only below it. A reading below {@code workingPower} does not prove it: a belt that starts or
+ * stops draws 12 - 55 W for a few seconds, the plug with the belt stopped 3.8 - 4.6 W (HAS-532), so 8 W. It must be below
+ * {@code workingPower} - checked at the start.
  */
 @Validated
 @ConfigurationProperties("media.treadmill")
@@ -37,6 +42,7 @@ public record TreadmillProperties(
     @NotNull @DurationUnit(ChronoUnit.SECONDS) @DurationMin(seconds = 30) @DurationMax(minutes = 30) Duration pause,
     @Positive int television,
     @NotNull @Pattern(regexp = "[A-Z]{2,8}_\\d{1,2}") String input,
-    @NotNull @DurationUnit(ChronoUnit.SECONDS) @DurationMin(minutes = 1) @DurationMax(minutes = 60) Duration offAfter
+    @NotNull @DurationUnit(ChronoUnit.SECONDS) @DurationMin(minutes = 1) @DurationMax(minutes = 60) Duration offAfter,
+    @DecimalMin("1.0") @DecimalMax("200.0") double standbyPower
 ) {
 }

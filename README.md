@@ -35,8 +35,9 @@ service can read the LG over SSAP (on with its input, off, or failed), since HAS
 off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions; since HAS-537 a member of the
 household switches the LG on and off and chooses its input; since HAS-540 it reads the Shelly plug of the treadmill every
 10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took; since HAS-538
-the LG follows the treadmill - on with its plug, off 10 minutes after the belt stopped; since HAS-535 the dashboard reads
-the state of each television, its time today, its sessions and its days.
+the LG follows the treadmill - on with its plug, off 5 minutes after the belt stopped (10 before HAS-584), and since
+HAS-584 the plug of the treadmill is switched off after its television; since HAS-535 the dashboard reads the state of
+each television, its time today, its sessions and its days.
 
 - Its own database `home-automation-media` (since HAS-534), no broker. Calls `database-service` (the household
   profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS, and the Shelly plug of the treadmill on the
@@ -218,7 +219,7 @@ speed. A reading without the draw or the energy counter, or no answer, is a fail
 | `readAt` | when that reading came (the local time of the house) |
 | `since` | the start of the session in progress - only while one lasts |
 | `todaySeconds` | the seconds of the sessions that started today, the one in progress up to its last sight |
-| `rule` | the television rule (HAS-538): `automation`, `phase`, and `since` / `offAt` while a television follows the treadmill |
+| `rule` | the television rule (HAS-538): `automation`, `phase`, `since` while the rule is in progress and `offAt` while a television follows the treadmill |
 
 A session of `/sessions` has `id`, `startedAt`, `endedAt` (left out while it lasts), `seconds` (its pauses included)
 and `energyWh` (one decimal); a day of `/days` has `date`, `sessions`, `seconds` and `energyWh` - every day of the
@@ -235,25 +236,50 @@ a WARN at the first failure and an INFO when they work again; session starts and
 ## The television rule
 
 The LG of `media.treadmill.television` follows the treadmill (HAS-538) - never the Samsung, refused at the start. A
-pass every 15 seconds takes the latest reading of the plug (never a read of its own) and sends at most one command:
+pass every 15 seconds takes the latest reading of the plug (no read of its own but the one right before the plug is
+switched off, below) and sends at most one command:
 
 - **The plug switched on** (its relay off, then on) wakes the television through amx-service; the next passes send
   `media.treadmill.input` (`HDMI_2`) until the television takes it, for at most 2 minutes after the switch-on (then a
   WARN). A first reading after a start of the pod is no switch-on.
-- **Off once the belt has not worked for `media.treadmill.off-after`** (10 minutes) without a break, counted from the
-  switch-on too - a treadmill switched on and never started switches the television off as well. Switching the plug off
-  is no trigger of its own: without power the belt does not work, so the same 10 minutes apply.
+- **Off once the belt has not worked for `media.treadmill.off-after`** (5 minutes; 10 before HAS-584) without a break,
+  counted from the switch-on too - a treadmill switched on and never started switches the television off as well.
+  Switching the plug off is no trigger of its own: without power the belt does not work, so the same 5 minutes apply.
 - A television already on when the treadmill starts is switched to the input and off like a woken one; **one switched on
   by hand without the treadmill is never touched**.
 - **A failed reading of the plug holds the rule** - it is judged by the time of the readings, never by the clock alone.
 - A wake and an off are sent once (the state is stored before them); only the input is sent again. Each command is an
   INFO line, a failed one a WARN.
 
+**The plug after its television** (HAS-584): the pass after an off that was carried out - about 15 seconds later -
+switches the relay of the plug of the treadmill off (`Switch.Set`), also when the belt never started. A television that
+was off already (switched off with its remote) counts as switched off; **a television that refused the off or did not
+answer it in time leaves the plug on**, with a WARN. With the switch of the rule off neither the television nor the plug
+is touched, and a plug whose switch-on the rule did not follow is never switched off.
+
+**Power is never taken from a working belt.** The plug is switched off only when all of these hold, and any doubt
+leaves it on:
+
+- the latest reading shows the relay on and a draw **below `media.treadmill.standby-power`** (8 W) - "the belt does
+  not work" is not enough: a belt that starts or stops draws 12 - 55 W for a few seconds, below the working draw of
+  20 W too, while the plug draws about 4 W with the belt standing;
+- no reading of the plug - every one of the tracker, not only those a pass of the rule met - saw the belt work within
+  `off-after`;
+- **one more read of the plug right before the command** (cut after 4 seconds) shows the same. A read that fails or is
+  not answered in time sends nothing.
+
+The command is sent once and never repeated - the end of the rule is stored before it; a plug left on stays on until
+somebody switches it off, and the next switch-on of the plug starts the rule again - also one that comes right after
+the rule switched the plug off: a plug that took the command is stored with its relay off. `standby-power` must be below
+`working-power`, and the read with a whole call of the plug must fit the 12 seconds of a pass - both refused at the
+start. With its relay off the plug itself stays on the network and goes on answering the readings.
+
 `rule` of `GET /home/media/treadmill`: `automation` (the switch, on by default), `phase` (`idle`, `waking`,
-`switching input`, `following`, `input failed`), `since` (the switch-on the rule follows) and `offAt` (when the
-television goes off unless the belt works before). `PUT /home/media/treadmill/automation` with `{"enabled": false}`
-ends a rule in progress and leaves the television as it is; switched on, nothing starts before the next switch-on of
-the plug. The state and the switch live in the database, so a restart keeps them.
+`switching input`, `following`, `input failed`, `switching plug off` - the television is off and the plug is next),
+`since` (the switch-on the rule follows) and `offAt` (when the television goes off unless the belt works before - left
+out once it is off). `PUT /home/media/treadmill/automation` with `{"enabled": false}` ends a rule in progress and leaves
+the television and the plug as they are; switched on, nothing starts before the next switch-on of the plug. The state
+and the switch live in the database, so a restart keeps them.
 
 ## Database
 
@@ -272,6 +298,9 @@ Deployment is recreated, never rolled.
 - `V3` (HAS-538): `treadmill_rule` - one row: `automation` (on), `last_output`, `phase`, `started_at`,
   `last_working_at` (both `NULL` while idle). Rehearsed on 2026-12-03 on a throwaway PostgreSQL that speaks SSL: the
   image 0.8.0 applied V1 and V2 to an empty schema, the new build V3.
+- `V4` (HAS-584): the CHECK of `phase` of `treadmill_rule` replaced - `switching_plug_off` is a phase too (the
+  television is off, the plug of the treadmill is next). Rehearsed on 2026-12-04 on a throwaway PostgreSQL that speaks
+  SSL: the image 0.10.0 applied V1 - V3 to an empty schema, the new build V4 with a rule in progress in the row, kept.
 - An open session whose last sight is older than 5 minutes is not known to go on - a Samsung without power reads `FAILED`
   and its session stays open until the television answers again.
 
@@ -293,8 +322,9 @@ Deployment is recreated, never rolled.
 | `media.treadmill.pause` | `PT3M` | a pause or a gap in the readings up to this long does not split a session (a bare number is seconds, 30 s - 30 min) |
 | `media.treadmill.television` | `1` | the id in `media.televisions[]` of the LG that follows the treadmill |
 | `media.treadmill.input` | `HDMI_2` | the input the television is switched to, as the LG names it |
-| `media.treadmill.off-after` | `PT10M` | the television goes off once the belt has not worked this long (a bare number is seconds, 1 - 60 min) |
-| `shelly.client.connect-timeout`, `shelly.client.response-timeout` | `2s`, `4s` | a call of the plug; together below the 8 s of a pass |
+| `media.treadmill.off-after` | `PT5M` | the television goes off once the belt has not worked this long, and the plug after it (a bare number is seconds, 1 - 60 min) |
+| `media.treadmill.standby-power` | `8` | the draw (W) below which the belt certainly stands - the plug is switched off only below it (1 - 200, below `working-power`) |
+| `shelly.client.connect-timeout`, `shelly.client.response-timeout` | `2s`, `4s` | a call of the plug; together below the 8 s of a pass of the tracker, and with the 4 s of the read before the switch-off below the 12 s of a pass of the rule |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
 | `database.host`, `database.port`, `database.name`, `database.username` | `database-host`, `database-port`, `database-name`, `database-user` | the connection to `home-automation-media` |
 | `database.password` | none - `database-password`, required | the password of the user of the services |

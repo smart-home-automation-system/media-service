@@ -9,7 +9,7 @@ import java.util.Locale;
 
 /**
  * Where the television rule of the treadmill is (HAS-538). Stored by its name in lower case ({@code treadmill_rule.phase},
- * V3), answered by its value - wire contract for the dashboard.
+ * V3 and V4), answered by its value - wire contract for the dashboard.
  */
 @Getter
 @RequiredArgsConstructor
@@ -24,7 +24,9 @@ public enum RulePhase {
     //the television took the input; it is switched off once the belt has not worked for off-after
     FOLLOWING("following"),
     //the television did not take the input in time - it is switched off all the same
-    INPUT_FAILED("input failed");
+    INPUT_FAILED("input failed"),
+    //the television is off (HAS-584, V4): the next pass switches the plug of the treadmill off, if its belt certainly stands
+    SWITCHING_PLUG_OFF("switching plug off");
 
     @JsonValue
     private final String value;

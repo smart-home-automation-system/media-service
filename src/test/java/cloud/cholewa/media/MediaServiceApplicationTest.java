@@ -109,12 +109,13 @@ class MediaServiceApplicationTest {
     }
 
     //the address of the plug of the treadmill has no default: the start is refused without it (HAS-540), a context test
-    //points it at an address nothing listens on; the thresholds of HAS-532 and the television rule of HAS-538
+    //points it at an address nothing listens on; the thresholds of HAS-532, the television rule of HAS-538 and what the
+    //jar runs with since HAS-584 - the television off after 5 minutes, the belt certainly standing below 8 W
     @Test
     void should_require_the_address_of_the_plug_of_the_treadmill() {
         assertThat(environment.getProperty("cholewa.required-properties[6].property")).isEqualTo("media.treadmill.address");
         assertThat(environment.getProperty("cholewa.required-properties[6].variable")).isEqualTo("treadmill-address");
-        assertThat(treadmillProperties).isEqualTo(new TreadmillProperties("localhost:1", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(10)));
+        assertThat(treadmillProperties).isEqualTo(new TreadmillProperties("localhost:1", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0));
     }
 
     //a whole call of the plug fits the limit of the pass of the tracker of the treadmill (checked at the start too)

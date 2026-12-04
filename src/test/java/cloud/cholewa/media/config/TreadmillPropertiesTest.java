@@ -18,7 +18,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 //HAS-540: the treadmill needs the address of its plug; the working draw lies between 1 and 200 W; the pause is a bare
-//number of seconds, never milliseconds, between 30 s and 30 min; the television rule of HAS-538
+//number of seconds, never milliseconds, between 30 s and 30 min; the television rule of HAS-538; the standby draw of
+//HAS-584, below which the belt certainly stands
 class TreadmillPropertiesTest {
 
     private static ValidatorFactory factory;
@@ -37,12 +38,13 @@ class TreadmillPropertiesTest {
 
     private static TreadmillProperties bind(final Map<String, String> overrides) {
         final Map<String, String> properties = new HashMap<>(Map.of(
+            "media.treadmill.standby-power", "8",
             "media.treadmill.address", "192.0.2.36",
             "media.treadmill.working-power", "20",
             "media.treadmill.pause", "PT3M",
             "media.treadmill.television", "1",
             "media.treadmill.input", "HDMI_2",
-            "media.treadmill.off-after", "PT10M"));
+            "media.treadmill.off-after", "PT5M"));
         properties.putAll(overrides);
         return new Binder(new MapConfigurationPropertySource(properties))
             .bind("media.treadmill", TreadmillProperties.class).get();
@@ -50,7 +52,8 @@ class TreadmillPropertiesTest {
 
     @Test
     void should_bind_the_treadmill() {
-        assertThat(bind(Map.of())).isEqualTo(new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(10)));
+        assertThat(bind(Map.of())).isEqualTo(
+            new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0));
         assertThat(validator.validate(bind(Map.of()))).isEmpty();
     }
 
@@ -98,6 +101,20 @@ class TreadmillPropertiesTest {
     @ValueSource(strings = {"59", "3601", "500ms"})
     void should_refuse_an_off_after_outside_the_bounds(final String offAfter) {
         assertThat(validator.validate(bind(Map.of("media.treadmill.off-after", offAfter)))).isNotEmpty();
+    }
+
+    //HAS-584: the standby draw lies between 1 and 200 W, like the working one; that it is below the working one is
+    //checked by the rule at the start (TreadmillRuleTest)
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "8", "200"})
+    void should_take_the_bounds_of_the_standby_draw(final String power) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.standby-power", power)))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "0.9", "200.1"})
+    void should_refuse_a_standby_draw_outside_the_bounds(final String power) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.standby-power", power)))).isNotEmpty();
     }
 
     //the input as the LG names it; the television an id of the list
