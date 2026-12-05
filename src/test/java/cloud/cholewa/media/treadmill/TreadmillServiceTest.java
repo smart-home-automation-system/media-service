@@ -29,7 +29,7 @@ class TreadmillServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 3, 19, 30, 0);
     private static final LocalDate TODAY = NOW.toLocalDate();
     private static final TreadmillProperties PROPERTIES =
-        new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0);
+        new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0, 3);
     private static final RuleState IDLE = new RuleState(true, false, RulePhase.IDLE, null, null);
     private static final TreadmillRuleResponse IDLE_RULE = new TreadmillRuleResponse(true, RulePhase.IDLE, null, null);
 

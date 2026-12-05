@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 //HAS-540: the treadmill needs the address of its plug; the working draw lies between 1 and 200 W; the pause is a bare
 //number of seconds, never milliseconds, between 30 s and 30 min; the television rule of HAS-538; the standby draw of
-//HAS-584, below which the belt certainly stands
+//HAS-584, below which the belt certainly stands; the failed readings before a WARN of HAS-582
 class TreadmillPropertiesTest {
 
     private static ValidatorFactory factory;
@@ -44,7 +44,8 @@ class TreadmillPropertiesTest {
             "media.treadmill.pause", "PT3M",
             "media.treadmill.television", "1",
             "media.treadmill.input", "HDMI_2",
-            "media.treadmill.off-after", "PT5M"));
+            "media.treadmill.off-after", "PT5M",
+            "media.treadmill.failures-before-warn", "3"));
         properties.putAll(overrides);
         return new Binder(new MapConfigurationPropertySource(properties))
             .bind("media.treadmill", TreadmillProperties.class).get();
@@ -53,7 +54,7 @@ class TreadmillPropertiesTest {
     @Test
     void should_bind_the_treadmill() {
         assertThat(bind(Map.of())).isEqualTo(
-            new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0));
+            new TreadmillProperties("192.0.2.36", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0, 3));
         assertThat(validator.validate(bind(Map.of()))).isEmpty();
     }
 
@@ -115,6 +116,19 @@ class TreadmillPropertiesTest {
     @ValueSource(strings = {"0", "0.9", "200.1"})
     void should_refuse_a_standby_draw_outside_the_bounds(final String power) {
         assertThat(validator.validate(bind(Map.of("media.treadmill.standby-power", power)))).isNotEmpty();
+    }
+
+    //HAS-582: the tracker warns once this many readings in a row failed - at least one
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "3", "100"})
+    void should_take_a_number_of_failed_readings_before_a_warn_of_at_least_one(final String failures) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.failures-before-warn", failures)))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1"})
+    void should_refuse_a_number_of_failed_readings_before_a_warn_below_one(final String failures) {
+        assertThat(validator.validate(bind(Map.of("media.treadmill.failures-before-warn", failures)))).isNotEmpty();
     }
 
     //the input as the LG names it; the television an id of the list

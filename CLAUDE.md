@@ -19,8 +19,8 @@ repository map and working rules come from the workspace-level context
 (`organization-repository/claude/organization.md`). The user writes the code in this
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
-(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538), the usage reads of the televisions (HAS-535) and the plug after
-its television (HAS-584), and reviews them in IntelliJ.
+(HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538), the usage reads of the televisions (HAS-535), the plug after
+its television (HAS-584) and the threshold of the failed readings of the plug (HAS-582), and reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -209,6 +209,10 @@ its television (HAS-584), and reviews them in IntelliJ.
   - **`TreadmillTracker`** reads the plug every 10 s (`initialDelay` 5 s) inside `ScheduledPass.bounded` with a limit of
     8 s; a whole Shelly call (`shelly.client.connect-timeout` 2 s + `response-timeout` 4 s) must be below it - refused at
     the start. "Now" is read when the answer came. A reading without `apower` or `aenergy.total` is a failed one.
+    **A failed reading is a WARN only once `media.treadmill.failures-before-warn` (3, at least 1 - pinned by
+    `MediaServiceApplicationTest`) readings in a row failed** (HAS-582: about 10 single readings a night failed and the
+    next answered, each a WARN); a failure below it is DEBUG, above it nothing; the INFO "answers again" only after that
+    WARN. The count is in memory (`AtomicInteger`, the passes never overlap) and starts again at every answer.
   - **`TreadmillPlug`** keeps the latest reading in memory (`PlugReading.Answered` - output, draw, energy counter,
     working - or `PlugReading.Failed`), empty after a start until the first reading: **the bean the television rule of
     HAS-538 follows**, never a second read of the plug - but the one of the rule right before it switches the plug off
@@ -221,7 +225,8 @@ its television (HAS-584), and reviews them in IntelliJ.
     pause and a gap in the readings alike (owner, 2026-12-03, the thresholds of HAS-532). So `ended_at` is always the last
     reading that saw the belt work, and the trailing standby is not in `energy_wh`.
   - `treadmill_session`: a row inserted only when a session starts, one open session (a partial unique index on a
-    constant). A failed write is a WARN at the first failure, an INFO when the writes work again; the same for the reads.
+    constant). A failed write is a WARN at the first failure, an INFO when the writes work again (not the threshold of
+    the readings - HAS-582 left it as it was).
   - **The reads** (`TreadmillController` -> `TreadmillService`): `GET /treadmill` (`powered`, `working`, `power`,
     `readAt` only while the latest reading answered; `since` - the start of the session in progress; `todaySeconds`),
     `GET /treadmill/sessions?from=&to=` and `GET /treadmill/days?from=&to=` (dates of the house, both included, at most 92

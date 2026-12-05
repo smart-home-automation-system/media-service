@@ -64,7 +64,7 @@ class TreadmillRuleTest {
         new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "192.0.2.2", null, null, Duration.ofSeconds(5));
     private static final TelevisionProperties TELEVISIONS = new TelevisionProperties(List.of(LG, SAMSUNG));
     private static final TreadmillProperties PROPERTIES =
-        new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0);
+        new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0, 3);
     private static final ShellyTimeouts TIMEOUTS = new ShellyTimeouts(Duration.ofSeconds(2), Duration.ofSeconds(4));
     private static final RuleState IDLE_OFF = new RuleState(true, false, RulePhase.IDLE, null, null);
     private static final RuleState IDLE_ON = new RuleState(true, true, RulePhase.IDLE, null, null);
@@ -581,7 +581,7 @@ class TreadmillRuleTest {
     @ValueSource(doubles = {20.0, 35.0})
     void should_refuse_a_standby_draw_that_is_not_below_the_working_one(final double standbyPower) {
         final TreadmillProperties unsafe =
-            new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), standbyPower);
+            new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), standbyPower, 3);
 
         assertThatIllegalStateException()
             .isThrownBy(() -> rule(unsafe, TELEVISIONS, TIMEOUTS))
@@ -600,6 +600,6 @@ class TreadmillRuleTest {
 
     private static TreadmillProperties withTelevision(final int television) {
         return new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), television, "HDMI_2",
-            Duration.ofMinutes(5), 8.0);
+            Duration.ofMinutes(5), 8.0, 3);
     }
 }
