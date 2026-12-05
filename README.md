@@ -230,8 +230,10 @@ period, one without a session too. `from` and `to` are both included and cover a
 | `400` | `INVALID_PERIOD` | `from` after `to`, or more than 92 days |
 | `400` | `INVALID_AUTOMATION` | `PUT /treadmill/automation` without `enabled` (HAS-538) |
 
-A missing or malformed date is a `400` of the validation without a code. A failed reading and a failed write are each
-a WARN at the first failure and an INFO when they work again; session starts and ends are INFO lines.
+A missing or malformed date is a `400` of the validation without a code. A failed reading is a WARN once
+`media.treadmill.failures-before-warn` readings in a row failed (3 - 30 s without the plug; a single failed reading is
+DEBUG) and an INFO when the plug answers again after that WARN (HAS-582). A failed write is a WARN at the first failure
+and an INFO when the writes work again; session starts and ends are INFO lines.
 
 ## The television rule
 
@@ -324,6 +326,7 @@ Deployment is recreated, never rolled.
 | `media.treadmill.input` | `HDMI_2` | the input the television is switched to, as the LG names it |
 | `media.treadmill.off-after` | `PT5M` | the television goes off once the belt has not worked this long, and the plug after it (a bare number is seconds, 1 - 60 min) |
 | `media.treadmill.standby-power` | `8` | the draw (W) below which the belt certainly stands - the plug is switched off only below it (1 - 200, below `working-power`) |
+| `media.treadmill.failures-before-warn` | `3` | how many readings of the plug in a row must fail before a WARN (at least 1); fewer are DEBUG |
 | `shelly.client.connect-timeout`, `shelly.client.response-timeout` | `2s`, `4s` | a call of the plug; together below the 8 s of a pass of the tracker, and with the 4 s of the read before the switch-off below the 12 s of a pass of the rule |
 | `internal.service.database` | `http://database-service:6200` | database-service, for the household profiles |
 | `database.host`, `database.port`, `database.name`, `database.username` | `database-host`, `database-port`, `database-name`, `database-user` | the connection to `home-automation-media` |

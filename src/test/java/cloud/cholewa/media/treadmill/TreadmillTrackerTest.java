@@ -44,7 +44,7 @@ class TreadmillTrackerTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 12, 3, 19, 0, 0);
     private static final String ADDRESS = "192.0.2.36";
     private static final TreadmillProperties PROPERTIES =
-        new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0);
+        new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0, 3);
     private static final ShellyTimeouts TIMEOUTS = new ShellyTimeouts(Duration.ofSeconds(2), Duration.ofSeconds(4));
 
     private final MovingClock clock = new MovingClock(AT.atZone(ZONE).toInstant(), ZONE);
@@ -60,12 +60,19 @@ class TreadmillTrackerTest {
         when(repository.write(any())).thenReturn(Mono.empty());
         sut = new TreadmillTracker(PROPERTIES, shellyRpcClient, TIMEOUTS, repository, plug, clock);
         trackerLog.start();
-        ((Logger) LoggerFactory.getLogger(TreadmillTracker.class)).addAppender(trackerLog);
+        trackerLogger().addAppender(trackerLog);
+        //the failures below the threshold are DEBUG (HAS-582)
+        trackerLogger().setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
-        ((Logger) LoggerFactory.getLogger(TreadmillTracker.class)).detachAppender(trackerLog);
+        trackerLogger().detachAppender(trackerLog);
+        trackerLogger().setLevel(null);
+    }
+
+    private static Logger trackerLogger() {
+        return (Logger) LoggerFactory.getLogger(TreadmillTracker.class);
     }
 
     //the switch 0 of the plug; the belt works at 20 W and above
@@ -126,24 +133,63 @@ class TreadmillTrackerTest {
         assertThat(messages(Level.INFO)).anyMatch(message -> message.contains("session 7 ended"));
     }
 
-    //a failed reading is not known: kept as the latest, nothing written - not even the end of a session; a WARN at the
-    //first failure only, an INFO when the plug answers again
+    //a failed reading is not known: kept as the latest, nothing written - not even the end of a session
     @Test
-    void should_change_nothing_on_a_failed_reading_and_warn_once() {
-        when(shellyRpcClient.switchStatus(ADDRESS, 0)).thenReturn(Mono.error(new ShellyCallException("no route")));
+    void should_change_nothing_on_a_failed_reading() {
+        plugFails();
 
-        sut.trackOnce().as(StepVerifier::create).verifyComplete();
         sut.trackOnce().as(StepVerifier::create).verifyComplete();
 
         assertThat(plug.latest()).contains(new Failed(AT));
         verify(repository, never()).openSession();
-        assertThat(messages(Level.WARN)).hasSize(1).first().asString().contains("could not be read", "no route");
+    }
 
+    //HAS-582: two readings that failed and one that answered - DEBUG lines, no WARN and no INFO of the return
+    @Test
+    void should_not_warn_of_failed_readings_below_the_threshold() {
+        plugFails();
+        trackTimes(2);
         plugAnswers(true, 4.2, 1000.0);
-        sut.trackOnce().as(StepVerifier::create).verifyComplete();
+        trackTimes(1);
 
-        assertThat(messages(Level.INFO)).anyMatch(message -> message.contains("answers again"));
+        assertThat(messages(Level.DEBUG)).hasSize(2).allMatch(message -> message.contains("could not be read"));
+        assertThat(messages(Level.WARN)).isEmpty();
+        assertThat(messages(Level.INFO)).noneMatch(message -> message.contains("answers again"));
+    }
+
+    //HAS-582: the third failure in a row is the one WARN, however long the plug stays silent
+    @Test
+    void should_warn_once_when_the_failed_readings_reach_the_threshold() {
+        plugFails();
+        trackTimes(2);
+
+        assertThat(messages(Level.WARN)).isEmpty();
+
+        trackTimes(4);
+
+        assertThat(messages(Level.WARN)).hasSize(1).first().asString()
+            .contains("could not be read 3 times in a row", "no route");
+        assertThat(messages(Level.DEBUG)).hasSize(2);
+    }
+
+    //HAS-582: the return is an INFO after a WARN only; the count starts again with it
+    @Test
+    void should_tell_the_return_of_the_plug_after_a_warn_only() {
+        plugFails();
+        trackTimes(3);
+        plugAnswers(true, 4.2, 1000.0);
+        trackTimes(1);
+
         assertThat(messages(Level.WARN)).hasSize(1);
+        assertThat(messages(Level.INFO)).filteredOn(message -> message.contains("answers again")).hasSize(1);
+
+        plugFails();
+        trackTimes(2);
+        plugAnswers(true, 4.2, 1000.0);
+        trackTimes(1);
+
+        assertThat(messages(Level.WARN)).hasSize(1);
+        assertThat(messages(Level.INFO)).filteredOn(message -> message.contains("answers again")).hasSize(1);
     }
 
     //a status without the draw or the energy counter: the sessions cannot be judged from it
@@ -209,6 +255,16 @@ class TreadmillTrackerTest {
     private void plugAnswers(final boolean output, final double power, final double energyTotal) {
         when(shellyRpcClient.switchStatus(ADDRESS, 0)).thenReturn(Mono.just(new SwitchStatus()
             .output(output).apower(power).aenergy(new EnergyCounter().total(energyTotal))));
+    }
+
+    private void plugFails() {
+        when(shellyRpcClient.switchStatus(ADDRESS, 0)).thenReturn(Mono.error(new ShellyCallException("no route")));
+    }
+
+    private void trackTimes(final int passes) {
+        for (int pass = 0; pass < passes; pass++) {
+            sut.trackOnce().as(StepVerifier::create).verifyComplete();
+        }
     }
 
     private List<String> messages(final Level level) {

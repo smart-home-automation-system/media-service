@@ -77,7 +77,9 @@ media:
   # the input it is switched to, and how long the belt may not work before it is switched off (a bare number is seconds,
   # 1 - 60 min; counted from the switch-on of the plug too). After the television the rule switches the plug off
   # (HAS-584) - only while its draw is below standby-power W, where the belt certainly stands (a belt that starts or
-  # stops draws 12 W and more); it must be below working-power
+  # stops draws 12 W and more); it must be below working-power.
+  # A failed reading of the plug is a WARN only once failures-before-warn readings in a row failed (HAS-582; at least 1,
+  # 3 - 30 s without the plug): a failure below it is DEBUG, and the return is an INFO only after that WARN
   treadmill:
     address: ${treadmill-address}
     working-power: 20
@@ -86,6 +88,7 @@ media:
     input: HDMI_2
     off-after: PT5M
     standby-power: 8
+    failures-before-warn: 3
 
 # the calls of the plug of the treadmill (shelly-client): a whole call, connect and response, must be below the limit of
 # the pass of the tracker, 8 s - checked at the start

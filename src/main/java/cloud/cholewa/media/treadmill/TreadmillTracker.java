@@ -21,12 +21,15 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 //The treadmill (HAS-540): its Shelly plug read every 10 s (Switch.GetStatus of the switch 0). Every reading, answered or
 //failed, is the latest of TreadmillPlug; one that answered is a step of the sessions (TreadmillSessions). A failed
 //reading - no answer, or a status without the draw or the energy counter - is not known and changes nothing. The
-//database is the state of the sessions: a restart within the pause continues the open one. A failed reading and a failed
-//write are each a WARN at the first failure and an INFO when they work again, never one a pass
+//database is the state of the sessions: a restart within the pause continues the open one. A failed reading is a WARN
+//once media.treadmill.failures-before-warn readings in a row failed (HAS-582 - a single one that fails is DEBUG) and an
+//INFO when the plug answers again after that WARN only; a failed write is a WARN at the first failure and an INFO when
+//the writes work again; never one a pass
 @Slf4j
 @Component
 public class TreadmillTracker {
@@ -42,7 +45,7 @@ public class TreadmillTracker {
     private final TreadmillSessionRepository repository;
     private final TreadmillPlug plug;
     private final Clock clock;
-    private final AtomicBoolean readFailing = new AtomicBoolean();
+    private final AtomicInteger failedReadings = new AtomicInteger();
     private final AtomicBoolean storeFailing = new AtomicBoolean();
 
     public TreadmillTracker(final TreadmillProperties properties, final ShellyRpcClient shellyRpcClient,
@@ -96,15 +99,22 @@ public class TreadmillTracker {
         return energy == null ? null : energy.getTotal();
     }
 
+    //the return is told only when the failures were warned of
     private void readWorks() {
-        if (readFailing.compareAndSet(true, false)) {
+        if (failedReadings.getAndSet(0) >= properties.failuresBeforeWarn()) {
             log.info("The plug of the treadmill answers again");
         }
     }
 
+    //a WARN once, when the failures in a row reach the threshold; below it DEBUG, above it nothing
     private PlugReading failed(final Throwable failure) {
-        if (readFailing.compareAndSet(false, true)) {
-            log.warn("The plug of the treadmill could not be read, the next pass tries again: {}", failure.toString());
+        final int failures = failedReadings.incrementAndGet();
+        if (failures == properties.failuresBeforeWarn()) {
+            log.warn("The plug of the treadmill could not be read {} times in a row, the next pass tries again: {}",
+                failures, failure.toString());
+        } else if (failures < properties.failuresBeforeWarn()) {
+            log.debug("The plug of the treadmill could not be read ({} in a row), the next pass tries again: {}",
+                failures, failure.toString());
         }
         return new Failed(LocalDateTime.now(clock));
     }

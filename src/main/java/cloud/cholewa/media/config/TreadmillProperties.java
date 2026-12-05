@@ -2,6 +2,7 @@ package cloud.cholewa.media.config;
 
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -33,6 +34,10 @@ import java.time.temporal.ChronoUnit;
  * rule switches the plug off only below it. A reading below {@code workingPower} does not prove it: a belt that starts or
  * stops draws 12 - 55 W for a few seconds, the plug with the belt stopped 3.8 - 4.6 W (HAS-532), so 8 W. It must be below
  * {@code workingPower} - checked at the start.
+ * <p>
+ * The failed readings (HAS-582): {@code failuresBeforeWarn} - how many readings of the plug in a row must fail before
+ * the tracker warns, at least 1; about 10 single readings a night fail and the next one answers, so 3 (30 s without the
+ * plug). A failure below it is DEBUG.
  */
 @Validated
 @ConfigurationProperties("media.treadmill")
@@ -43,6 +48,7 @@ public record TreadmillProperties(
     @Positive int television,
     @NotNull @Pattern(regexp = "[A-Z]{2,8}_\\d{1,2}") String input,
     @NotNull @DurationUnit(ChronoUnit.SECONDS) @DurationMin(minutes = 1) @DurationMax(minutes = 60) Duration offAfter,
-    @DecimalMin("1.0") @DecimalMax("200.0") double standbyPower
+    @DecimalMin("1.0") @DecimalMax("200.0") double standbyPower,
+    @Min(1) int failuresBeforeWarn
 ) {
 }
