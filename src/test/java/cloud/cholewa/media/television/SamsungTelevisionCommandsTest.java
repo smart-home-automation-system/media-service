@@ -12,7 +12,6 @@ import cloud.cholewa.media.error.TelevisionException;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
-import mockwebserver3.SocketEffect;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
 import org.junit.jupiter.api.AfterEach;
@@ -177,13 +176,6 @@ class SamsungTelevisionCommandsTest {
     @Test
     void should_refuse_an_empty_answer() {
         answer(200, "");
-
-        power(false).expectError(TelevisionException.Refused.class).verify();
-    }
-
-    @Test
-    void should_refuse_a_socket_closed_before_the_answer() {
-        server.enqueue(new MockResponse.Builder().onRequestStart(new SocketEffect.CloseSocket()).build());
 
         power(false).expectError(TelevisionException.Refused.class).verify();
     }

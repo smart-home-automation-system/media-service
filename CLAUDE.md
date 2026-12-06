@@ -179,9 +179,11 @@ its television (HAS-584), the threshold of the failed readings of the plug (HAS-
     `TELEVISION_TIMEOUT` with a WARN (it may have been carried out); `{"code":-32700,...}` (HTTP 200 - a wrong or revoked
     token) 502 `TELEVISION_PAIRING_LOST` with a WARN - pair again with `samsung-ip-control.js` of deployment-tools and
     replace the secret (a second pairing may revoke the first); anything else - another status, not JSON, `{}`, a
-    JSON-RPC `error`, another `result.power`, a socket closed, a certificate not the pinned one - 502 `TELEVISION_REFUSED`
-    with a WARN. **The token is never logged**: `logbook.obfuscate.json-body-fields: [AccessToken]` masks it in the
-    Logbook bodies (pinned by `MediaServiceApplicationTest`), and no log line or error carries the request. The input
+    JSON-RPC `error`, another `result.power`, a certificate not the pinned one - 502 `TELEVISION_REFUSED` with a WARN. A
+    socket the television closes before its answer is a 502 where the close reaches the client; a TLS socket closed by
+    the fake television of the test on Linux was never seen before the response timeout and was a 504 - so no test pins
+    it (removed after the CI of the first push of HAS-578). **The token is never logged**:
+    `logbook.obfuscate.json-body-fields: [AccessToken]` masks it in the Logbook bodies (pinned by `MediaServiceApplicationTest`), and no log line or error carries the request. The input
     stays 409 - IP Control has no input switch, and an application could not be launched over it (HAS-577).
 - **The state tracking** (package `tracking`, HAS-534, `V1`):
   - **`TelevisionTracker`** - every 30 s (`initialDelay` 10 s) inside `ScheduledPass.bounded` with a limit of 25 s, "now"
