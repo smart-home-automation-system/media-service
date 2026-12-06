@@ -9,6 +9,7 @@ import io.netty.channel.ChannelOption;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.http.HttpHeaderNames;
+import io.netty.handler.codec.http.HttpHeaders;
 import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.ssl.SslHandshakeTimeoutException;
 import io.netty.handler.timeout.ReadTimeoutException;
@@ -33,10 +34,10 @@ import java.util.stream.Collectors;
 //remote-control WebSocket on 8002 refuses a client from another subnet. One POST of powerControl per command with the
 //token of the pairing, sent once and never retried; powerOn and powerOff are two commands, not a toggle, and the
 //television takes powerOn from standby. Accept: application/json is required - without it the television answers 400
-//even with a valid token; it reads the length only from a header named exactly Content-Length - reactor-netty writes
-//content-length, answered 400 as well (seen on 2026-12-06), so ContentLengthHeader renames it. A wrong or revoked token
-//is answered HTTP 200 {"code":-32700,"message":"Parse error"} -
-//TELEVISION_PAIRING_LOST. Whether the television came up or went down is told by the next readings of the tracker
+//even with a valid token; it reads header names case-sensitively and answers the host and content-length reactor-netty
+//writes with 400 as well (seen on 2026-12-06), so CapitalisedHeaders renames them Host and Content-Length. A wrong or
+//revoked token is answered HTTP 200 {"code":-32700,"message":"Parse error"} - TELEVISION_PAIRING_LOST. Whether the
+//television came up or went down is told by the next readings of the tracker
 @Slf4j
 @Component
 public class SamsungTelevisionCommands {
@@ -155,33 +156,42 @@ public class SamsungTelevisionCommands {
     //connection per command - a command now and then has nothing to pool. TLS pinned by the fingerprint (PinnedTls - the
     //certificate names "Samsung IP Control G2", not the address). The connect, the handshake and the response timeout are
     //all the timeout of the television: a connection that was not made sent nothing, an answer that did not come may follow
-    //a command carried out. Every connection gets ContentLengthHeader in front of the HTTP encoder
+    //a command carried out. Every connection gets CapitalisedHeaders in front of the HTTP encoder
     private static WebClient clientOf(final WebClient.Builder webClientBuilder, final Television television, final int port) {
         final HttpClient httpClient =
             PinnedTls.secured(HttpClient.newConnection(), television.fingerprint(), television.timeout())
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) television.timeout().toMillis())
             .responseTimeout(television.timeout())
-            .doOnConnected(connection -> connection.addHandlerLast(new ContentLengthHeader()));
+            .doOnConnected(connection -> connection.addHandlerLast(new CapitalisedHeaders()));
         return webClientBuilder.clone()
             .clientConnector(new ReactorClientHttpConnector(httpClient))
             .baseUrl(uriOf(television.address(), port).toString())
             .build();
     }
 
-    //The television reads the length of a body only from a header named exactly Content-Length (HTTP names are
-    //case-insensitive, its server is not): reactor-netty sets content-length, so the request is answered 400 as if it had
-    //no length. Written right before the HTTP encoder, after every header was set, it keeps the value and only renames it
-    static final class ContentLengthHeader extends ChannelOutboundHandlerAdapter {
+    //The television reads header names case-sensitively (HTTP names are case-insensitive, its server is not):
+    //reactor-netty writes host and content-length, and either one is answered 400 as if the request had none (probed on
+    //2026-12-06 - the other names it writes in lower case, user-agent and traceparent, the television ignores). Written
+    //right before the HTTP encoder, after every header was set, it keeps the values and only renames those two
+    static final class CapitalisedHeaders extends ChannelOutboundHandlerAdapter {
 
-        static final String NAME = "Content-Length";
+        static final Map<CharSequence, String> NAMES = Map.of(
+            HttpHeaderNames.HOST, "Host",
+            HttpHeaderNames.CONTENT_LENGTH, "Content-Length");
 
         @Override
         public void write(final ChannelHandlerContext context, final Object message, final ChannelPromise promise) {
-            if (message instanceof HttpRequest request && request.headers().contains(HttpHeaderNames.CONTENT_LENGTH)) {
-                final String length = request.headers().get(HttpHeaderNames.CONTENT_LENGTH);
-                request.headers().remove(HttpHeaderNames.CONTENT_LENGTH).add(NAME, length);
+            if (message instanceof HttpRequest request) {
+                NAMES.forEach((name, exact) -> rename(request.headers(), name, exact));
             }
             context.write(message, promise);
+        }
+
+        private static void rename(final HttpHeaders headers, final CharSequence name, final String exact) {
+            final String value = headers.get(name);
+            if (value != null) {
+                headers.remove(name).add(exact, value);
+            }
         }
     }
 
