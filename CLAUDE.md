@@ -171,7 +171,10 @@ its television (HAS-584), the threshold of the failed readings of the plug (HAS-
     https://<address>:1516/` of JSON-RPC 2.0 `powerControl` with `params.AccessToken` (the token of its pairing,
     HAS-577) and `power` `powerOn` / `powerOff`, sent once, never retried; two commands, not a toggle, so no reading is
     asked first, and no wake (the Samsung answers in standby and takes `powerOn` from it). **`Accept: application/json`
-    is required** - without it the television answers 400 even with a valid token. A client of the injected builder per
+    is required** - without it the television answers 400 even with a valid token. **So is a header named exactly
+    `Content-Length`** - its server reads header names case-sensitively and answers reactor-netty's `content-length` (or a
+    chunked body) with 400 too, as the first real command of 0.12.0 showed on 2026-12-06; `ContentLengthHeader`, a Netty
+    handler added to every connection in front of the HTTP encoder, renames it, and a test pins the name. A client of the injected builder per
     television, a new connection per command, TLS pinned by the fingerprint (`PinnedTls`, shared with the LG; the
     certificate names `Samsung IP Control G2`), the connect and the response timeout both the timeout of the television.
     The answer carried out is `{"result":{"power":"<the command>"}}`, read as text whatever its content type. No connection

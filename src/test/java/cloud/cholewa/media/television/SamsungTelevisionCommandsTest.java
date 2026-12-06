@@ -113,6 +113,10 @@ class SamsungTelevisionCommandsTest {
         assertThat(request.getTarget()).isEqualTo("/");
         assertThat(request.getHeaders().get("Accept")).isEqualTo("application/json");
         assertThat(request.getHeaders().get("Content-Type")).startsWith("application/json");
+        //the television reads the length only from a header named exactly Content-Length (seen on 2026-12-06)
+        assertThat(request.getHeaders().toString())
+            .contains("Content-Length: " + request.getBody().size())
+            .doesNotContain("content-length");
         final JsonNode call = JSON_MAPPER.readTree(request.getBody().utf8());
         assertThat(call.path("jsonrpc").stringValue()).isEqualTo("2.0");
         assertThat(call.path("method").stringValue()).isEqualTo("powerControl");
