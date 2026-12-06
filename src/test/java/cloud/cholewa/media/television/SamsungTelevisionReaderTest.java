@@ -59,7 +59,7 @@ class SamsungTelevisionReaderTest {
     }
 
     private static Television samsungAt(final String address) {
-        return new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, address, null, null, TIMEOUT);
+        return new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, address, null, null, null, TIMEOUT);
     }
 
     private TelevisionReading read() {
@@ -179,7 +179,7 @@ class SamsungTelevisionReaderTest {
     void should_fail_a_reading_of_a_television_that_is_not_a_configured_samsung() {
         final Television samsung = samsungAt("localhost:" + server.getPort());
         final Television another = new Television(
-            3, TelevisionVendor.SAMSUNG, RoomName.BEDROOM, "localhost:" + server.getPort(), null, null, TIMEOUT);
+            3, TelevisionVendor.SAMSUNG, RoomName.BEDROOM, "localhost:" + server.getPort(), null, null, null, TIMEOUT);
         final SamsungTelevisionReader reader =
             new SamsungTelevisionReader(new TelevisionProperties(List.of(samsung)), WebClient.builder());
 

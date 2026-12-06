@@ -62,12 +62,16 @@ media:
       fingerprint: ${television-bedroom-fingerprint}
       client-key: ${television-client-key}
       timeout: PT5S
-    # the Samsung of the sanctum (HAS-542), only read: its REST API answers without pairing, so no fingerprint and no
-    # key - the address alone, from the manifest of deployment-tools (no default, never in this public repository)
+    # the Samsung of the sanctum: read over its REST API without pairing (HAS-542), switched on and off over IP Control
+    # (HAS-578, port 1516) - its address and the SHA-256 of its self-signed IP Control certificate from the manifest of
+    # deployment-tools, the token of its pairing (HAS-577) from the secret `media` (key television-sanctum-token); none
+    # has a default, and none is ever in this public repository
     - id: 2
       vendor: samsung
       room: sanctum
       address: ${television-sanctum-address}
+      fingerprint: ${television-sanctum-fingerprint}
+      token: ${television-sanctum-token}
       timeout: PT5S
   # the treadmill of the bedroom (HAS-540), read from its Shelly plug (TREADMILL, Plug S Gen3) every 10 s: its address
   # from the manifest of deployment-tools - no default, never in this public repository. The belt works at a draw of
@@ -110,6 +114,10 @@ cholewa:
       variable: television-client-key
     - property: media.televisions[1].address
       variable: television-sanctum-address
+    - property: media.televisions[1].fingerprint
+      variable: television-sanctum-fingerprint
+    - property: media.televisions[1].token
+      variable: television-sanctum-token
     - property: database.password
       variable: database-password
     - property: media.treadmill.address
@@ -140,6 +148,10 @@ management:
 logbook:
   format:
     style: json
+  obfuscate:
+    # the token of the IP Control of the Samsung travels in the body of every command (HAS-578): never in a log line
+    json-body-fields:
+      - AccessToken
 
 logging:
   structured:
@@ -208,6 +220,8 @@ media:
       vendor: samsung
       room: sanctum
       address: localhost:1
+      fingerprint: 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF
+      token: test-token
       timeout: PT5S
   treadmill:
     address: localhost:1

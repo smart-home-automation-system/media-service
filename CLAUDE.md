@@ -5,12 +5,13 @@ job, epic HAS-508, is the unlock of the Harman Kardon amplifier, which hangs aft
 administrator or a member with the permission `amplifier_unlock` presses a button on the media page of the dashboard.
 Scaffolded in HAS-514 from `water-service` (the `new-service` skill); the unlock is HAS-515, the route of the gateway
 HAS-516, the button HAS-517. Its second job, epic HAS-531, is the televisions: the LG of the bedroom at the treadmill
-(read, and from later tasks switched with the treadmill) and the Samsung of sanctum (read only). HAS-533 added the client
+(read, and from later tasks switched with the treadmill) and the Samsung of sanctum (read, and switched on and off from the dashboard). HAS-533 added the client
 of the LG over SSAP, HAS-542 the reader of the Samsung over its REST API - one reading each; HAS-534 the database and the
 tracker that reads both every 30 s and stores their state and sessions; HAS-537 the commands of the LG (on through the
 wake of amx-service, off and the input over SSAP). HAS-540 reads the Shelly plug of the treadmill every 10 s and keeps
 its sessions (when the belt worked, how long, the energy); HAS-538 the television rule on top of it (the LG on with the
-treadmill, off after the belt stopped - 5 minutes since HAS-584, 10 before); HAS-535 the usage reads of the televisions
+treadmill, off after the belt stopped - 5 minutes since HAS-584, 10 before); HAS-578 the power of the Samsung over
+Samsung IP Control; HAS-535 the usage reads of the televisions
 for their cards on the dashboard (HAS-536); HAS-584 the plug of the treadmill switched off after its television - the
 first command the service sends to a Shelly.
 
@@ -20,7 +21,7 @@ repository map and working rules come from the workspace-level context
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
 (HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538), the usage reads of the televisions (HAS-535), the plug after
-its television (HAS-584) and the threshold of the failed readings of the plug (HAS-582), and reviews them in IntelliJ.
+its television (HAS-584), the threshold of the failed readings of the plug (HAS-582) and the power of the Samsung (HAS-578), and reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -42,7 +43,8 @@ its television (HAS-584) and the threshold of the failed readings of the plug (H
 - Calls: the amplifier on the LAN over HTTP (`media.amplifier.address`, from the manifest of deployment-tools) and
   `database-service` for the household profiles (`GET /home/household/profiles` over k8s DNS, `internal.service.database`);
   the LG television over SSAP (`wss://<address>:3001/`, `media.televisions[]`, from HAS-533) and the Samsung television
-  over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542); `amx-service` for the wake of the LG
+  over HTTP (`GET http://<address>:8001/api/v2/`, from HAS-542) and over Samsung IP Control (`POST https://<address>:1516/`,
+  `powerControl`, from HAS-578); `amx-service` for the wake of the LG
   (`POST /home/amx/television/wake` over k8s DNS, `internal.service.amx`, from HAS-537 - amx-service >= 2.9.0 and the
   module `Gateway_SpringBoot_REST_nl3_1_0` on the Television master); the Shelly plug of the treadmill (TREADMILL, Plug S
   Gen3) over its RPC (`Switch.GetStatus`, `media.treadmill.address`, from HAS-540; `Switch.Set` off, from HAS-584).
@@ -55,18 +57,20 @@ its television (HAS-584) and the threshold of the failed readings of the plug (H
   `flyway-url-media`). Broker: none - no RabbitMQ starter, so no `NotificationPublisher` and nothing of the move of the
   RabbitMQ support in Boot 4.2 applies here.
 - Integrates with hardware: the amplifier (GoAhead-Webs, HTTP/1.0, port 80), the LG webOS television of the bedroom
-  (SSAP over TLS, port 3001) and the Samsung Tizen television of sanctum (REST, port 8001) - described in deployment-tools
-  (`scripts/media/`), their addresses, the fingerprint of the LG and its client key never in this public repository.
+  (SSAP over TLS, port 3001) and the Samsung Tizen television of sanctum (REST, port 8001; IP Control over TLS,
+  port 1516) - described in deployment-tools (`scripts/media/`), their addresses, the fingerprints, the client key of
+  the LG and the token of the Samsung never in this public repository.
 
 ## Build & run
 
 - Build + tests: `mvn verify` - **needs a running Docker** since HAS-534: `TelevisionStateRepositoryTest` runs the SQL of
   the state against a PostgreSQL in Testcontainers (PostgreSQL only - `ON CONFLICT`, a partial unique index). The other
   tests call a `MockWebServer`, never the amplifier or a television (the LG is a `MockWebServer` over TLS with an
-  `okhttp-tls` certificate, upgraded to a WebSocket; the Samsung a plain one).
+  `okhttp-tls` certificate, upgraded to a WebSocket; the reading of the Samsung a plain one, its IP Control a
+  `MockWebServer` over TLS).
 - Local run: `home,local` Spring profiles, port `6018` (Actuator `8018`); in-cluster port `6200`, Actuator `8200`.
   Needs `amplifier-address`, `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`,
-  `television-sanctum-address`, `treadmill-address` and `database-password` (all mandatory, no default), the other `database-*` variables
+  `television-sanctum-address`, `television-sanctum-fingerprint`, `television-sanctum-token`, `treadmill-address` and `database-password` (all mandatory, no default), the other `database-*` variables
   and database-service on 6005 - **a local unlock reaches the real amplifier, and a local run writes the production
   database**: rehearse a migration on a throwaway PostgreSQL that speaks SSL, never by a local run.
 - Spring Boot **4.2.0**, logbook 4.2.0; own libraries on the latest releases, as the org rule asks of every service
@@ -106,11 +110,13 @@ its television (HAS-584) and the threshold of the failed readings of the plug (H
     source and the outcome; a file the amplifier took adds an INFO line with the page of its redirect.
 - **The televisions** (`media.televisions[]`, package `television`, epic HAS-531) - a list of validated records, not the
   device registry: `id`, `vendor` (`lg` or `samsung`), `room` (a television is told apart by its vendor and its room and
-  has no name of its own - owner, 2026-11-28), `address` (host, optional port), for an `lg` also `fingerprint` and
-  `client-key` (a `samsung` needs neither), `timeout` (1 - 30 s, a bare number is seconds). The addresses, the
-  fingerprint and the key are required properties, never defaulted (`television-bedroom-address`,
-  `television-bedroom-fingerprint`, `television-client-key` from the secret `media`, `television-sanctum-address`).
-  `Television.toString()` leaves the client key out - it is logged with every WARN.
+  has no name of its own - owner, 2026-11-28), `address` (host, optional port), `fingerprint` (the SHA-256 of the
+  self-signed certificate - of SSAP for an `lg`, of IP Control for a `samsung`), for an `lg` also `client-key`, for a
+  `samsung` also `token` (HAS-578), `timeout` (1 - 30 s, a bare number is seconds). The addresses, the fingerprints, the
+  key and the token are required properties, never defaulted (`television-bedroom-address`,
+  `television-bedroom-fingerprint`, `television-client-key` from the secret `media`, `television-sanctum-address`,
+  `television-sanctum-fingerprint`, `television-sanctum-token` from the secret `media`). `Television.toString()` leaves
+  the client key and the token out - it is logged with every WARN.
   - **`TelevisionReader`** - one reading of a television (`ON` with the input, `OFF`, `FAILED`), never an error; the LG
     implements it (`TelevisionClient`) and the Samsung (`SamsungTelevisionReader`), each reading only the televisions of
     its vendor. **`FAILED` is unknown, never off** - the tracker changes nothing on it.
@@ -144,7 +150,7 @@ its television (HAS-584) and the threshold of the failed readings of the plug (H
 - **The commands** (HAS-537, `TelevisionController` / `TelevisionCommandService`, package `television`):
   `POST /televisions/{id}/power?state=on|off&source=dashboard&member=` and `.../input?input=` (the name the LG gives,
   `[A-Z]{2,8}_\d{1,2}`, `HDMI_2` the treadmill) - 202. The television first (404 `UNKNOWN_TELEVISION`; any but an `lg`
-  409 `TELEVISION_COMMAND_NOT_SUPPORTED` - "not yet", the Samsung takes its power-off in HAS-578), then the member as for
+  409 `TELEVISION_COMMAND_NOT_SUPPORTED` for a command its vendor does not take - the input of the Samsung), then the member as for
   the unlock (`HouseholdMembers`, no role or permission), then the command - **sent once, never retried**, an INFO line
   with the member, the source and the outcome. The codes are `TelevisionError`, pinned by `TelevisionErrorTest`; the
   dashboard words each of them.
@@ -161,6 +167,22 @@ its television (HAS-584) and the threshold of the failed readings of the plug (H
     (registration, `error`, `returnValue: false`, a socket closed before the answer, the certificate) 502
     `TELEVISION_REFUSED` with a WARN; written and unanswered in time 504 `TELEVISION_TIMEOUT` (it may have been carried
     out). Whether the LG answers `turnOff` before it closes the socket is checked on the device (the DoD of HAS-537).
+  - **The power of the Samsung** (HAS-578, `SamsungTelevisionCommands`): Samsung IP Control - one `POST
+    https://<address>:1516/` of JSON-RPC 2.0 `powerControl` with `params.AccessToken` (the token of its pairing,
+    HAS-577) and `power` `powerOn` / `powerOff`, sent once, never retried; two commands, not a toggle, so no reading is
+    asked first, and no wake (the Samsung answers in standby and takes `powerOn` from it). **`Accept: application/json`
+    is required** - without it the television answers 400 even with a valid token. A client of the injected builder per
+    television, a new connection per command, TLS pinned by the fingerprint (`PinnedTls`, shared with the LG; the
+    certificate names `Samsung IP Control G2`), the connect and the response timeout both the timeout of the television.
+    The answer carried out is `{"result":{"power":"<the command>"}}`, read as text whatever its content type. No connection
+    is 503 `TELEVISION_UNAVAILABLE` at DEBUG (a Samsung without power - nothing sent); no answer in time 504
+    `TELEVISION_TIMEOUT` with a WARN (it may have been carried out); `{"code":-32700,...}` (HTTP 200 - a wrong or revoked
+    token) 502 `TELEVISION_PAIRING_LOST` with a WARN - pair again with `samsung-ip-control.js` of deployment-tools and
+    replace the secret (a second pairing may revoke the first); anything else - another status, not JSON, `{}`, a
+    JSON-RPC `error`, another `result.power`, a socket closed, a certificate not the pinned one - 502 `TELEVISION_REFUSED`
+    with a WARN. **The token is never logged**: `logbook.obfuscate.json-body-fields: [AccessToken]` masks it in the
+    Logbook bodies (pinned by `MediaServiceApplicationTest`), and no log line or error carries the request. The input
+    stays 409 - IP Control has no input switch, and an application could not be launched over it (HAS-577).
 - **The state tracking** (package `tracking`, HAS-534, `V1`):
   - **`TelevisionTracker`** - every 30 s (`initialDelay` 10 s) inside `ScheduledPass.bounded` with a limit of 25 s, "now"
     read when a reading came; every television of `media.televisions[]` read through the reader of its vendor, all at

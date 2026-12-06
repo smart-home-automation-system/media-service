@@ -14,11 +14,12 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
-//The commands to a television (HAS-537) by its id in media.televisions[] - writes to the house by a member of the
-//household, from the dashboard. 202 once the television carried the command out, or for on once the Television master
-//took the wake (the television comes up some seconds later - the readings tell); 400 UNKNOWN_MEMBER, 404
-//UNKNOWN_TELEVISION, 409 TELEVISION_COMMAND_NOT_SUPPORTED, 502 TELEVISION_REFUSED / WAKE_FAILED, 503
-//TELEVISION_UNAVAILABLE / REGISTRY_UNAVAILABLE, 504 TELEVISION_TIMEOUT (it may have been carried out)
+//The commands to a television (HAS-537, the Samsung HAS-578) by its id in media.televisions[] - writes to the house by a
+//member of the household, from the dashboard. 202 once the television carried the command out, or for on of the LG once
+//the Television master took the wake (the television comes up some seconds later - the readings tell); 400
+//UNKNOWN_MEMBER, 404 UNKNOWN_TELEVISION, 409 TELEVISION_COMMAND_NOT_SUPPORTED (the input of the Samsung), 502
+//TELEVISION_REFUSED / TELEVISION_PAIRING_LOST / WAKE_FAILED, 503 TELEVISION_UNAVAILABLE / REGISTRY_UNAVAILABLE, 504
+//TELEVISION_TIMEOUT (it may have been carried out)
 @RestController
 @RequestMapping("/televisions")
 @RequiredArgsConstructor

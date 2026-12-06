@@ -65,6 +65,8 @@ public class ExceptionHandlerConfig {
                 new DomainExceptionProcessor(SERVICE_UNAVAILABLE, TelevisionError.TELEVISION_UNAVAILABLE)),
             entry(TelevisionException.Refused.class,
                 new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.TELEVISION_REFUSED)),
+            entry(TelevisionException.PairingLost.class,
+                new DomainExceptionProcessor(BAD_GATEWAY, TelevisionError.TELEVISION_PAIRING_LOST)),
             entry(TelevisionException.Timeout.class,
                 new DomainExceptionProcessor(GATEWAY_TIMEOUT, TelevisionError.TELEVISION_TIMEOUT)),
             entry(TelevisionException.WakeFailed.class,

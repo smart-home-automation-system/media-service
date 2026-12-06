@@ -22,7 +22,7 @@ class WakeWatchTest {
 
     private static final Instant WOKEN_AT = Instant.parse("2026-12-03T17:00:00Z");
     private static final Television LG = new Television(
-        1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", Duration.ofSeconds(5));
+        1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", null, Duration.ofSeconds(5));
 
     private final WakeWatch sut = new WakeWatch();
     private final ListAppender<ILoggingEvent> watchLog = new ListAppender<>();

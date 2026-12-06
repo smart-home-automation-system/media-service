@@ -2,7 +2,7 @@ package cloud.cholewa.media.error;
 
 import lombok.Getter;
 
-//A command to a television the API refuses, by its cause (HAS-537); one subclass per cause, so each has its own
+//A command to a television the API refuses, by its cause (HAS-537, HAS-578); one subclass per cause, so each has its own
 //DomainExceptionProcessor of cholewa-commons with its status (ExceptionHandlerConfig). The message is answered as details
 //for a 4xx only - never what the television or amx-service said
 @Getter
@@ -23,7 +23,7 @@ public abstract class TelevisionException extends RuntimeException {
 
     public static final class CommandNotSupported extends TelevisionException {
         public CommandNotSupported(final String television) {
-            super(TelevisionError.TELEVISION_COMMAND_NOT_SUPPORTED, "The " + television + " television takes no command yet");
+            super(TelevisionError.TELEVISION_COMMAND_NOT_SUPPORTED, "The " + television + " television does not take this command");
         }
     }
 
@@ -36,6 +36,12 @@ public abstract class TelevisionException extends RuntimeException {
     public static final class Refused extends TelevisionException {
         public Refused(final String reason) {
             super(TelevisionError.TELEVISION_REFUSED, reason);
+        }
+    }
+
+    public static final class PairingLost extends TelevisionException {
+        public PairingLost(final String reason) {
+            super(TelevisionError.TELEVISION_PAIRING_LOST, reason);
         }
     }
 

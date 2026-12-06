@@ -34,9 +34,9 @@ class TelevisionUsageServiceTest {
     private static final LocalDate TODAY = NOW.toLocalDate();
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final Television LG =
-        new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", TIMEOUT);
+        new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", null, TIMEOUT);
     private static final Television SAMSUNG =
-        new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "localhost:1", null, null, TIMEOUT);
+        new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "localhost:1", null, null, null, TIMEOUT);
 
     private final TelevisionUsageRepository repository = mock(TelevisionUsageRepository.class);
     private final TelevisionInputs inputs = new TelevisionInputs();

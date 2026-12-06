@@ -60,7 +60,7 @@ class TelevisionPropertiesTest {
     @Test
     void should_bind_the_lg_of_the_bedroom() {
         assertThat(bind(Map.of()).televisions()).containsExactly(new Television(
-            1, TelevisionVendor.LG, RoomName.BEDROOM, "192.0.2.1", FINGERPRINT, "key", Duration.ofSeconds(5)));
+            1, TelevisionVendor.LG, RoomName.BEDROOM, "192.0.2.1", FINGERPRINT, "key", null, Duration.ofSeconds(5)));
         assertThat(validator.validate(bind(Map.of()))).isEmpty();
     }
 
@@ -96,27 +96,44 @@ class TelevisionPropertiesTest {
         assertThat(validator.validate(bind(Map.of("media.televisions[0].fingerprint", fingerprint)))).isNotEmpty();
     }
 
-    //HAS-542: a Samsung is read without pairing - its address alone, no fingerprint and no client key
-    @Test
-    void should_bind_the_samsung_of_the_sanctum_without_a_fingerprint_or_a_key() {
-        final TelevisionProperties samsung = new Binder(new MapConfigurationPropertySource(Map.of(
+    private static TelevisionProperties bindSamsung(final Map<String, String> overrides) {
+        final Map<String, String> properties = new HashMap<>(Map.of(
             "media.televisions[0].id", "2",
             "media.televisions[0].vendor", "samsung",
             "media.televisions[0].room", "sanctum",
             "media.televisions[0].address", "192.0.2.16",
-            "media.televisions[0].timeout", "5")))
+            "media.televisions[0].fingerprint", FINGERPRINT,
+            "media.televisions[0].token", "token",
+            "media.televisions[0].timeout", "5"));
+        properties.putAll(overrides);
+        return new Binder(new MapConfigurationPropertySource(properties))
             .bind("media", TelevisionProperties.class).get();
+    }
 
-        assertThat(samsung.televisions()).extracting(Television::vendor, Television::room, Television::fingerprint)
-            .containsExactly(tuple(TelevisionVendor.SAMSUNG, RoomName.SANCTUM, null));
+    //HAS-542 / HAS-578: a Samsung is read without pairing, its IP Control needs the fingerprint and the token; no client
+    //key
+    @Test
+    void should_bind_the_samsung_of_the_sanctum_with_its_fingerprint_and_token() {
+        final TelevisionProperties samsung = bindSamsung(Map.of());
+
+        assertThat(samsung.televisions()).extracting(Television::vendor, Television::room, Television::fingerprint,
+                Television::token, Television::clientKey)
+            .containsExactly(tuple(TelevisionVendor.SAMSUNG, RoomName.SANCTUM, FINGERPRINT, "token", null));
         assertThat(validator.validate(samsung)).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"media.televisions[0].fingerprint", "media.televisions[0].token",
+        "media.televisions[0].address"})
+    void should_refuse_a_samsung_without_what_reaches_it(final String property) {
+        assertThat(validator.validate(bindSamsung(Map.of(property, " ")))).isNotEmpty();
+    }
+
+    //the token is a secret like the client key
     @Test
-    void should_refuse_a_samsung_without_its_address() {
-        assertThat(validator.validate(bind(Map.of(
-            "media.televisions[0].vendor", "samsung",
-            "media.televisions[0].address", " ")))).isNotEmpty();
+    void should_leave_the_token_out_of_the_text_of_a_television() {
+        assertThat(bindSamsung(Map.of("media.televisions[0].token", "secret-token")).televisions().getFirst().toString())
+            .doesNotContain("secret-token");
     }
 
     @Test
