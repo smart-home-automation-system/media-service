@@ -11,8 +11,10 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.test.context.ActiveProfiles;
+import org.zalando.logbook.BodyFilter;
 
 import java.time.Duration;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,6 +36,10 @@ class MediaServiceApplicationTest {
 
     @Autowired
     private ShellyTimeouts shellyTimeouts;
+
+    //every body filter of the context - Logbook merges them all
+    @Autowired
+    private List<BodyFilter> bodyFilters;
 
     @Test
     void contextLoads() {
@@ -81,15 +87,37 @@ class MediaServiceApplicationTest {
         assertThat(environment.getProperty("media.televisions[0].timeout")).isEqualTo("PT5S");
     }
 
-    //the Samsung of the sanctum needs its address alone - no default, the start is refused without it (HAS-542)
+    //the Samsung of the sanctum: its address (HAS-542), the fingerprint of its IP Control certificate and the token of
+    //its pairing (HAS-578) have no default - the start is refused without them
     @Test
-    void should_require_the_address_of_the_samsung_television() {
+    void should_require_what_reaches_the_samsung_television() {
         assertThat(environment.getProperty("cholewa.required-properties[4].property"))
             .isEqualTo("media.televisions[1].address");
         assertThat(environment.getProperty("cholewa.required-properties[4].variable"))
             .isEqualTo("television-sanctum-address");
+        assertThat(environment.getProperty("cholewa.required-properties[5].property"))
+            .isEqualTo("media.televisions[1].fingerprint");
+        assertThat(environment.getProperty("cholewa.required-properties[5].variable"))
+            .isEqualTo("television-sanctum-fingerprint");
+        assertThat(environment.getProperty("cholewa.required-properties[6].property"))
+            .isEqualTo("media.televisions[1].token");
+        assertThat(environment.getProperty("cholewa.required-properties[6].variable"))
+            .isEqualTo("television-sanctum-token");
         assertThat(environment.getProperty("media.televisions[1].vendor")).isEqualTo("samsung");
         assertThat(environment.getProperty("media.televisions[1].address")).isEqualTo("localhost:1");
+    }
+
+    //the token of the IP Control of the Samsung travels in the body of every command and Logbook logs whole bodies at
+    //trace: its field is masked (HAS-578)
+    @Test
+    void should_mask_the_token_of_the_samsung_in_the_logged_bodies() {
+        final String body = """
+            {"jsonrpc":"2.0","id":1,"method":"powerControl","params":{"AccessToken":"secret-token","power":"powerOff"}}""";
+
+        final String logged = bodyFilters.stream().reduce(BodyFilter::merge).orElseThrow()
+            .filter("application/json", body);
+
+        assertThat(logged).doesNotContain("secret-token").contains("powerOff");
     }
 
     //the pool is this service's share of the 47 connections of the managed database (HAS-534); a lost or mistyped key
@@ -103,8 +131,8 @@ class MediaServiceApplicationTest {
     //test
     @Test
     void should_require_the_password_of_the_database() {
-        assertThat(environment.getProperty("cholewa.required-properties[5].property")).isEqualTo("database.password");
-        assertThat(environment.getProperty("cholewa.required-properties[5].variable")).isEqualTo("database-password");
+        assertThat(environment.getProperty("cholewa.required-properties[7].property")).isEqualTo("database.password");
+        assertThat(environment.getProperty("cholewa.required-properties[7].variable")).isEqualTo("database-password");
         assertThat(environment.getProperty("spring.flyway.enabled", Boolean.class)).isFalse();
     }
 
@@ -114,8 +142,8 @@ class MediaServiceApplicationTest {
     //the plug after 3 failed readings in a row since HAS-582
     @Test
     void should_require_the_address_of_the_plug_of_the_treadmill() {
-        assertThat(environment.getProperty("cholewa.required-properties[6].property")).isEqualTo("media.treadmill.address");
-        assertThat(environment.getProperty("cholewa.required-properties[6].variable")).isEqualTo("treadmill-address");
+        assertThat(environment.getProperty("cholewa.required-properties[8].property")).isEqualTo("media.treadmill.address");
+        assertThat(environment.getProperty("cholewa.required-properties[8].variable")).isEqualTo("treadmill-address");
         assertThat(treadmillProperties).isEqualTo(new TreadmillProperties("localhost:1", 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0, 3));
     }
 

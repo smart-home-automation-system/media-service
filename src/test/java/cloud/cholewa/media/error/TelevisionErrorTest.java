@@ -14,6 +14,6 @@ class TelevisionErrorTest {
     void should_keep_the_names_of_the_codes() {
         assertThat(Arrays.stream(TelevisionError.values()).map(Enum::name)).containsExactly(
             "UNKNOWN_TELEVISION", "TELEVISION_COMMAND_NOT_SUPPORTED", "TELEVISION_UNAVAILABLE", "TELEVISION_REFUSED",
-            "TELEVISION_TIMEOUT", "WAKE_FAILED");
+            "TELEVISION_PAIRING_LOST", "TELEVISION_TIMEOUT", "WAKE_FAILED");
     }
 }

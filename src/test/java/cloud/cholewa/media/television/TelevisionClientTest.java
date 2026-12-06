@@ -87,7 +87,7 @@ class TelevisionClientTest {
     }
 
     private static Television televisionAt(final String address, final String fingerprint) {
-        return new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, address, fingerprint, CLIENT_KEY, TIMEOUT);
+        return new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, address, fingerprint, CLIENT_KEY, null, TIMEOUT);
     }
 
     private static String fingerprintOf(final HeldCertificate certificate) {

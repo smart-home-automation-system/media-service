@@ -52,7 +52,7 @@
 		<shelly-client.version>2.7.0</shelly-client.version>
 
 		<!--  plugins versions - the plugins the Boot parent manages carry no version of their own (owner, 2026-11-24)-->
-		<tidy-maven-plugin.version>1.5.0</tidy-maven-plugin.version>
+		<tidy-maven-plugin.version>1.5.1</tidy-maven-plugin.version>
 	</properties>
 
 	<dependencies>

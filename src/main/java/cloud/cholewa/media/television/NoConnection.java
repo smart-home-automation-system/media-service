@@ -18,9 +18,13 @@ final class NoConnection {
     }
 
     static boolean causedBy(final Throwable failure) {
+        return CAUSES.stream().anyMatch(type -> causedBy(failure, type));
+    }
+
+    //whether a failure has a cause of this type anywhere in its chain
+    static boolean causedBy(final Throwable failure, final Class<? extends Throwable> type) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            final Throwable current = cause;
-            if (CAUSES.stream().anyMatch(type -> type.isInstance(current))) {
+            if (type.isInstance(cause)) {
                 return true;
             }
         }

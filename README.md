@@ -33,7 +33,7 @@ household granted `amplifier_unlock` in the dashboard - presses a button on the 
 job (epic HAS-531) is the televisions: the LG of the bedroom at the treadmill and the Samsung of sanctum. Since HAS-533 the
 service can read the LG over SSAP (on with its input, off, or failed), since HAS-542 the Samsung over its REST API (on,
 off, or failed); since HAS-534 it reads both every 30 seconds and stores their state and sessions; since HAS-537 a member of the
-household switches the LG on and off and chooses its input; since HAS-540 it reads the Shelly plug of the treadmill every
+household switches the LG on and off and chooses its input, and since HAS-578 the Samsung on and off; since HAS-540 it reads the Shelly plug of the treadmill every
 10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took; since HAS-538
 the LG follows the treadmill - on with its plug, off 5 minutes after the belt stopped (10 before HAS-584), and since
 HAS-584 the plug of the treadmill is switched off after its television; since HAS-535 the dashboard reads the state of
@@ -52,7 +52,7 @@ each television, its time today, its sessions and its days.
 | Method | Path | Answer |
 |---|---|---|
 | `POST` | `/home/media/amplifier/unlock?source=dashboard&member=<name>` | `202` once the amplifier took the file |
-| `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television switched off, or for `on` once the Television master took the wake (HAS-537) |
+| `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television carried the command out, or for `on` of the LG once the Television master took the wake (HAS-537; the Samsung HAS-578) |
 | `POST` | `/home/media/televisions/{id}/input?input=<input>&source=dashboard&member=<name>` | `202` once the television switched to the input (HAS-537) |
 | `GET` | `/home/media/televisions` | every television: its state, since when, its input and its time today (HAS-535) |
 | `GET` | `/home/media/televisions/{id}/sessions?from=<yyyy-MM-dd>&to=<yyyy-MM-dd>` | the sessions of a television with time in the period (HAS-535) |
@@ -107,8 +107,8 @@ then close. The service never pairs - the key comes from the pairing made once w
 ## The television commands
 
 On, off and the input of a television of `media.televisions[]` by its `id` (HAS-537), pressed by a member of the
-household - found as for the unlock, no role and no permission judged; `source` is `dashboard`. Only the LG takes
-commands for now: the Samsung answers `409 TELEVISION_COMMAND_NOT_SUPPORTED` (its power-off comes with HAS-578). Every
+household - found as for the unlock, no role and no permission judged; `source` is `dashboard`. The LG takes all three;
+the Samsung takes on and off (HAS-578) and answers the input with `409 TELEVISION_COMMAND_NOT_SUPPORTED`. Every
 command is **sent once and never retried**, and is one INFO line with the member, the source and the outcome.
 
 - **On** is a wake: the LG answers nothing in standby, and a magic packet from the cluster cannot reach it, so the
@@ -119,21 +119,27 @@ command is **sent once and never retried**, and is one INFO line with the member
 - **Off** is `ssap://system/turnOff` and **the input** `ssap://tv/switchInput` with the `inputId` (`HDMI_2` the
   treadmill; the pattern is two to eight capitals, `_` and a number), each in an SSAP session of its own as for a
   reading. A television in standby cannot take either: `503 TELEVISION_UNAVAILABLE`.
+- **The Samsung** is switched over Samsung IP Control (HAS-578): one `POST https://<address>:1516/` of JSON-RPC 2.0
+  `powerControl` with the token of its pairing and `powerOn` or `powerOff` (two commands, not a toggle; it answers in
+  standby, so no wake), `Accept: application/json` required, TLS pinned by the SHA-256 of its self-signed certificate.
+  The answer carried out is `{"result":{"power":"<the command>"}}`; the next readings tell the new state. The token is
+  never logged (masked in the Logbook bodies).
 
 | Status | Code | When |
 |---|---|---|
 | `400` | `UNKNOWN_MEMBER` | no switched-on member of that name |
 | `404` | `UNKNOWN_TELEVISION` | no television has the id |
-| `409` | `TELEVISION_COMMAND_NOT_SUPPORTED` | the television takes no command yet (the Samsung) |
-| `502` | `TELEVISION_REFUSED` | the television was reached and did not carry out the command (a refused registration, an `error`, `returnValue: false`, a socket closed before the answer, a certificate that is not the pinned one) |
+| `409` | `TELEVISION_COMMAND_NOT_SUPPORTED` | the television does not take this command (the input of the Samsung) |
+| `502` | `TELEVISION_REFUSED` | the television was reached and did not carry out the command (a refused registration, an `error`, `returnValue: false`, a socket closed before the answer, a certificate that is not the pinned one; for the Samsung any answer but the command carried out) |
+| `502` | `TELEVISION_PAIRING_LOST` | the Samsung refused the token of its IP Control pairing (`-32700`) - it has to be paired again and the secret replaced |
 | `502` | `WAKE_FAILED` | the wake did not go out: `amx-service` not reached, or it did not answer `202` (the wake may have been sent) |
-| `503` | `TELEVISION_UNAVAILABLE` | the television could not be reached, or did not accept the registration in time - nothing was sent |
+| `503` | `TELEVISION_UNAVAILABLE` | the television could not be reached, or did not accept the registration or the TLS handshake in time - nothing was sent |
 | `503` | `REGISTRY_UNAVAILABLE` | the household profiles could not be read |
 | `504` | `TELEVISION_TIMEOUT` | the command was sent and got no answer in time - it may have been carried out |
 
 ## The Samsung television
 
-One `GET http://<address>:8001/api/v2/` per reading (HAS-542), no pairing and no command - the Samsung is only read.
+One `GET http://<address>:8001/api/v2/` per reading (HAS-542), no pairing - its commands go over IP Control (above).
 It answers in standby too, so a television that does not answer at all has no power or is off the network - unknown,
 never off.
 
@@ -312,13 +318,15 @@ Deployment is recreated, never rolled.
 |---|---|---|
 | `media.amplifier.address` | none - `amplifier-address`, required | the host of the amplifier on the LAN, from the manifest |
 | `media.amplifier.timeout` | `PT5S` | the wait for the connection and for the answer (a bare number is seconds, 1 - 30 s) |
-| `media.televisions[]` | the LG of the bedroom, the Samsung of sanctum | the televisions: `id`, `vendor` (`lg`, `samsung`), `room`, `address`, `fingerprint` and `client-key` (an LG only), `timeout` |
+| `media.televisions[]` | the LG of the bedroom, the Samsung of sanctum | the televisions: `id`, `vendor` (`lg`, `samsung`), `room`, `address`, `fingerprint`, `client-key` (an LG only), `token` (a Samsung only), `timeout` |
 | `media.televisions[0].address` | none - `television-bedroom-address`, required | the host of the LG on the LAN (optional port, 3001 when none) |
 | `media.televisions[0].fingerprint` | none - `television-bedroom-fingerprint`, required | the SHA-256 of its certificate (hex, colons allowed) |
 | `media.televisions[0].client-key` | none - `television-client-key`, required | the key of its pairing, from the secret `media` - never logged |
 | `media.televisions[0].timeout` | `PT5S` | one reading, the connection included (a bare number is seconds, 1 - 30 s) |
 | `media.televisions[1].address` | none - `television-sanctum-address`, required | the host of the Samsung on the LAN (optional port, 8001 when none) |
-| `media.televisions[1].timeout` | `PT5S` | one reading, the connection included |
+| `media.televisions[1].fingerprint` | none - `television-sanctum-fingerprint`, required | the SHA-256 of its IP Control certificate (hex, colons allowed) |
+| `media.televisions[1].token` | none - `television-sanctum-token`, required | the token of its IP Control pairing, from the secret `media` - never logged |
+| `media.televisions[1].timeout` | `PT5S` | one reading or command, the connection included |
 | `media.treadmill.address` | none - `treadmill-address`, required | the host of the plug of the treadmill on the LAN |
 | `media.treadmill.working-power` | `20` | the draw (W) at and above which the belt works (1 - 200) |
 | `media.treadmill.pause` | `PT3M` | a pause or a gap in the readings up to this long does not split a session (a bare number is seconds, 30 s - 30 min) |
@@ -347,7 +355,7 @@ needs a running Docker - the repository tests run against a PostgreSQL in Testco
 `MockWebServer` or a mock, never the amplifier, a television or the plug. The `local` Spring profile listens on port `6018` (Actuator `8018`)
 and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
 `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`, `television-sanctum-address`,
-`treadmill-address` and the `database-*` variables. **A local unlock reaches the real amplifier, and a local run writes the database it is
+`television-sanctum-fingerprint`, `television-sanctum-token`, `treadmill-address` and the `database-*` variables. **A local unlock reaches the real amplifier, and a local run writes the database it is
 pointed at**:
 
 ```

@@ -5,9 +5,6 @@ import cloud.cholewa.media.config.TelevisionProperties.Television;
 import cloud.cholewa.media.config.TelevisionProperties.TelevisionVendor;
 import cloud.cholewa.media.error.TelevisionException;
 import io.netty.channel.ChannelOption;
-import io.netty.handler.ssl.SslContext;
-import io.netty.handler.ssl.SslContextBuilder;
-import io.netty.handler.ssl.util.FingerprintTrustManagerFactory;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.socket.WebSocketSession;
@@ -18,9 +15,6 @@ import reactor.netty.http.client.HttpClient;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
 
-import javax.net.ssl.SSLEngine;
-import javax.net.ssl.SSLException;
-import javax.net.ssl.SSLParameters;
 import java.net.URI;
 import java.util.Map;
 import java.util.Set;
@@ -249,34 +243,15 @@ public class TelevisionClient implements TelevisionReader {
             .toUri();
     }
 
-    //A new connection per reading, TLS trusting exactly the pinned certificate. The certificate names the television,
-    //not the LAN address it is reached by; the pinned fingerprint is a stronger check than the hostname, so hostname
-    //verification is off. The connect timeout is the timeout of the reading. The upgrade goes without an Origin header
-    //(WithoutOrigin): Netty adds one by itself, and the LG closes the socket on an http(s) Origin before any answer -
-    //found by the first real reading on 2026-12-02; the probe of HAS-532 sent none
+    //A new connection per reading, TLS trusting exactly the pinned certificate (PinnedTls - the certificate names the
+    //television, not the LAN address it is reached by). The connect timeout is the timeout of the reading. The upgrade
+    //goes without an Origin header (WithoutOrigin): Netty adds one by itself, and the LG closes the socket on an http(s)
+    //Origin before any answer - found by the first real reading on 2026-12-02; the probe of HAS-532 sent none
     private static ReactorNettyWebSocketClient socketOf(final Television television) {
-        final SslContext sslContext = sslContextOf(television.fingerprint());
-        final HttpClient httpClient = HttpClient.newConnection()
-            .secure(spec -> spec.sslContext(sslContext).handlerConfigurator(handler -> {
-                final SSLEngine engine = handler.engine();
-                final SSLParameters parameters = engine.getSSLParameters();
-                //an empty string, not null - the JDK ignores a null here and keeps verifying
-                parameters.setEndpointIdentificationAlgorithm("");
-                engine.setSSLParameters(parameters);
-            }))
+        final HttpClient httpClient = PinnedTls.secured(HttpClient.newConnection(), television.fingerprint())
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) television.timeout().toMillis())
             .doOnConnected(connection -> connection.addHandlerFirst(WithoutOrigin.NAME, new WithoutOrigin()));
         return new ReactorNettyWebSocketClient(httpClient);
-    }
-
-    private static SslContext sslContextOf(final String fingerprint) {
-        try {
-            return SslContextBuilder.forClient()
-                .trustManager(FingerprintTrustManagerFactory.builder("SHA-256").fingerprints(fingerprint).build())
-                .build();
-        } catch (SSLException e) {
-            throw new IllegalStateException("The TLS context of a television could not be built", e);
-        }
     }
 
     //what one reading learned on its way: whether the WebSocket was opened, and the value of the conversation

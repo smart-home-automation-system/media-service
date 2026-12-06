@@ -32,11 +32,14 @@ public record TelevisionProperties(
     /**
      * One television. {@code address} - its host on the LAN with an optional port (the SSAP port 3001 of an LG, the REST
      * port 8001 of a Samsung when none is given), from the manifest of deployment-tools; no default and never in this
-     * public repository. {@code fingerprint} - of an LG, the SHA-256 of its self-signed certificate (hex, colons
-     * allowed), pinned instead of a chain of trust. {@code clientKey} - of an LG, the key it handed out at its pairing,
-     * from the secret {@code media} (key {@code television-client-key}); never logged. A Samsung needs neither - it is
-     * read without pairing (HAS-532). {@code timeout} - how long one reading waits, the connection included (a bare number
-     * is seconds, 1 - 30 s); an LG session took about 0.3 s on 2026-12-01, a Samsung answered in about 8 ms.
+     * public repository. {@code fingerprint} - the SHA-256 of the self-signed certificate of the television (hex, colons
+     * allowed), pinned instead of a chain of trust: of an LG for SSAP on 3001, of a Samsung for IP Control on 1516
+     * (HAS-578). {@code clientKey} - of an LG, the key it handed out at its pairing, from the secret {@code media} (key
+     * {@code television-client-key}); never logged. {@code token} - of a Samsung, the access token of its IP Control
+     * pairing (HAS-577), from the secret {@code media} (key {@code television-sanctum-token}); never logged. The REST
+     * reading of a Samsung needs no pairing (HAS-532) - its commands need the fingerprint and the token. {@code timeout} -
+     * how long one reading or command waits, the connection included (a bare number is seconds, 1 - 30 s); an LG session
+     * took about 0.3 s on 2026-12-01, a Samsung answered its reading in about 8 ms and its IP Control in about 0.1 s.
      */
     public record Television(
         @Positive int id,
@@ -45,6 +48,7 @@ public record TelevisionProperties(
         @NotBlank String address,
         @Pattern(regexp = "([0-9A-Fa-f]{2}:?){31}[0-9A-Fa-f]{2}") String fingerprint,
         String clientKey,
+        String token,
         @NotNull @DurationUnit(ChronoUnit.SECONDS) @DurationMin(seconds = 1) @DurationMax(seconds = 30) Duration timeout
     ) {
 
@@ -54,14 +58,21 @@ public record TelevisionProperties(
             return vendor != TelevisionVendor.LG || StringUtils.hasText(fingerprint) && StringUtils.hasText(clientKey);
         }
 
-        //the client key is a secret: never in a log line or an error message
+        //a Samsung takes its commands over IP Control: TLS pinned by its certificate and the token of its pairing (HAS-578)
+        @AssertTrue(message = "a samsung television needs its fingerprint and its token")
+        public boolean isCommandable() {
+            return vendor != TelevisionVendor.SAMSUNG || StringUtils.hasText(fingerprint) && StringUtils.hasText(token);
+        }
+
+        //the client key and the token are secrets: never in a log line or an error message
         @Override
         public String toString() {
             return "Television[id=" + id + ", vendor=" + vendor + ", room=" + room + ", address=" + address + "]";
         }
     }
 
-    //an LG is read (and later switched) over SSAP; a Samsung is only read, over its REST API (HAS-542)
+    //an LG is read and switched over SSAP; a Samsung is read over its REST API (HAS-542) and switched over IP Control
+    //(HAS-578)
     public enum TelevisionVendor {
         LG, SAMSUNG
     }

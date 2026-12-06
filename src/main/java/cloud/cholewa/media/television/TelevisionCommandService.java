@@ -13,22 +13,28 @@ import reactor.util.function.Tuple2;
 import java.time.Clock;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 //The commands to a television pressed by a member (HAS-537): on, off and the input. The television first - 404
-//UNKNOWN_TELEVISION, and 409 TELEVISION_COMMAND_NOT_SUPPORTED for any but the LG (the Samsung takes its power-off in
-//HAS-578) - then the member, found as for the unlock of the amplifier (no role or permission judged, owner 2026-11-27),
-//then the command, sent once and never retried. On is the wake through amx-service (the LG answers nothing in standby, so
-//there is no SSAP command to switch it on), confirmed by the next readings (WakeWatch); off and the input go over SSAP.
-//Every command is an INFO line with the member, the source and the outcome
+//UNKNOWN_TELEVISION, and 409 TELEVISION_COMMAND_NOT_SUPPORTED for a command its vendor does not take (the input of the
+//Samsung) - then the member, found as for the unlock of the amplifier (no role or permission judged, owner 2026-11-27),
+//then the command, sent once and never retried. On the LG, on is the wake through amx-service (it answers nothing in
+//standby, so there is no SSAP command to switch it on), confirmed by the next readings (WakeWatch); off and the input go
+//over SSAP. The Samsung takes on and off over IP Control (HAS-578) - it answers in standby, so no wake. Every command is
+//an INFO line with the member, the source and the outcome
 @Slf4j
 @Service
 public class TelevisionCommandService {
 
+    private static final Set<TelevisionVendor> POWERED = Set.of(TelevisionVendor.LG, TelevisionVendor.SAMSUNG);
+    private static final Set<TelevisionVendor> SWITCHING_INPUT = Set.of(TelevisionVendor.LG);
+
     private final Map<Integer, Television> televisions;
     private final HouseholdMembers householdMembers;
     private final TelevisionClient televisionClient;
+    private final SamsungTelevisionCommands samsungCommands;
     private final TelevisionWake televisionWake;
     private final WakeWatch wakeWatch;
     private final Clock clock;
@@ -37,6 +43,7 @@ public class TelevisionCommandService {
         final TelevisionProperties properties,
         final HouseholdMembers householdMembers,
         final TelevisionClient televisionClient,
+        final SamsungTelevisionCommands samsungCommands,
         final TelevisionWake televisionWake,
         final WakeWatch wakeWatch,
         final Clock clock
@@ -45,6 +52,7 @@ public class TelevisionCommandService {
             .collect(Collectors.toUnmodifiableMap(Television::id, Function.identity()));
         this.householdMembers = householdMembers;
         this.televisionClient = televisionClient;
+        this.samsungCommands = samsungCommands;
         this.televisionWake = televisionWake;
         this.wakeWatch = wakeWatch;
         this.clock = clock;
@@ -60,31 +68,42 @@ public class TelevisionCommandService {
     }
 
     public Mono<Void> power(final int id, final boolean on, final String source, final String member) {
-        return command(id, on ? "switched on" : "switched off", source, member, on ? this::switchOn : televisionClient::turnOff);
+        return command(id, POWERED, on ? "switched on" : "switched off", source, member,
+            television -> powerOf(television, on));
     }
 
     public Mono<Void> input(final int id, final String input, final String source, final String member) {
-        return command(id, "switched to " + input, source, member, television -> televisionClient.switchInput(television, input));
+        return command(id, SWITCHING_INPUT, "switched to " + input, source, member,
+            television -> televisionClient.switchInput(television, input));
+    }
+
+    //the LG over the wake and SSAP, the Samsung over IP Control
+    private Mono<Void> powerOf(final Television television, final boolean on) {
+        return switch (television.vendor()) {
+            case LG -> on ? switchOn(television) : televisionClient.turnOff(television);
+            case SAMSUNG -> samsungCommands.power(television, on);
+        };
     }
 
     private Mono<Void> command(
         final int id,
+        final Set<TelevisionVendor> vendors,
         final String what,
         final String source,
         final String member,
         final Function<Television, Mono<Void>> command
     ) {
-        return commandable(id)
+        return commandable(id, vendors)
             .zipWhen(television -> householdMembers.known(member))
             .flatMap(pressed -> carriedOut(pressed, what, source, command))
             .doOnError(failure -> log.info("The television {} was not {} for {} from the {}: {}", id, what, member, source,
                 failure instanceof TelevisionException refused ? refused.getError().name() : failure.toString()));
     }
 
-    private Mono<Television> commandable(final int id) {
+    private Mono<Television> commandable(final int id, final Set<TelevisionVendor> vendors) {
         return Mono.justOrEmpty(televisions.get(id))
             .switchIfEmpty(Mono.error(() -> new TelevisionException.UnknownTelevision(id)))
-            .filter(television -> television.vendor() == TelevisionVendor.LG)
+            .filter(television -> vendors.contains(television.vendor()))
             .switchIfEmpty(Mono.error(() -> new TelevisionException.CommandNotSupported(nameOf(televisions.get(id)))));
     }
 

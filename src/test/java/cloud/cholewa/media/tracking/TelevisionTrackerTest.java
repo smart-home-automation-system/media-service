@@ -49,9 +49,9 @@ class TelevisionTrackerTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 12, 2, 18, 30, 0);
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final Television LG =
-        new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", TIMEOUT);
+        new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32), "key", null, TIMEOUT);
     private static final Television SAMSUNG =
-        new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "localhost:1", null, null, TIMEOUT);
+        new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "localhost:1", null, null, null, TIMEOUT);
 
     private final MovingClock clock = new MovingClock(AT.atZone(ZONE).toInstant(), ZONE);
     private final TelevisionStateRepository repository = mock(TelevisionStateRepository.class);
@@ -215,7 +215,7 @@ class TelevisionTrackerTest {
     @Test
     void should_refuse_a_timeout_the_pass_would_cut() {
         final Television slow = new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "localhost:1", "00".repeat(32),
-            "key", TelevisionTracker.LIMIT);
+            "key", null, TelevisionTracker.LIMIT);
         final TelevisionProperties properties = new TelevisionProperties(List.of(slow));
         final List<TelevisionReader> lgOnly = List.of(reader(TelevisionVendor.LG));
 

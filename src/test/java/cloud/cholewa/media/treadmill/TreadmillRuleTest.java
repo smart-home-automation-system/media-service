@@ -59,9 +59,9 @@ class TreadmillRuleTest {
     private static final String ADDRESS = "192.0.2.36";
     private static final String FINGERPRINT = "AA:".repeat(31) + "AA";
     private static final Television LG =
-        new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "192.0.2.1", FINGERPRINT, "key", Duration.ofSeconds(5));
+        new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "192.0.2.1", FINGERPRINT, "key", null, Duration.ofSeconds(5));
     private static final Television SAMSUNG =
-        new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "192.0.2.2", null, null, Duration.ofSeconds(5));
+        new Television(2, TelevisionVendor.SAMSUNG, RoomName.SANCTUM, "192.0.2.2", null, null, null, Duration.ofSeconds(5));
     private static final TelevisionProperties TELEVISIONS = new TelevisionProperties(List.of(LG, SAMSUNG));
     private static final TreadmillProperties PROPERTIES =
         new TreadmillProperties(ADDRESS, 20.0, Duration.ofMinutes(3), 1, "HDMI_2", Duration.ofMinutes(5), 8.0, 3);
@@ -569,7 +569,7 @@ class TreadmillRuleTest {
             .isThrownBy(() -> rule(withTelevision(3), TELEVISIONS, TIMEOUTS))
             .withMessageContaining("is not a television");
 
-        final Television slow = new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "192.0.2.1", FINGERPRINT, "key",
+        final Television slow = new Television(1, TelevisionVendor.LG, RoomName.BEDROOM, "192.0.2.1", FINGERPRINT, "key", null,
             TreadmillRule.LIMIT);
         assertThatIllegalStateException()
             .isThrownBy(() -> rule(PROPERTIES, new TelevisionProperties(List.of(slow)), TIMEOUTS))
