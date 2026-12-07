@@ -68,9 +68,9 @@ class AmplifiersPropertiesTest {
         assertThat(validator.validate(bind(" ", "5"))).isNotEmpty();
     }
 
-    //a command asks the state after QUERY_AFTER - it must come before the shortest timeout
+    //a command asks the state after QUERY_AFTER - a timeout no longer than it is refused, so the query always comes first
     @Test
-    void should_ask_the_state_before_the_shortest_timeout() {
-        assertThat(Amplifier.QUERY_AFTER).isLessThan(Duration.ofSeconds(2));
+    void should_refuse_a_timeout_that_would_not_wait_for_the_query() {
+        assertThat(validator.validate(bind("receiver", String.valueOf(Amplifier.QUERY_AFTER.toSeconds())))).isNotEmpty();
     }
 }

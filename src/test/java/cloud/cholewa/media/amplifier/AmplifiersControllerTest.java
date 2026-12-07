@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webflux.test.autoconfigure.WebFluxTest;
 import org.springframework.context.annotation.Import;
@@ -93,27 +94,14 @@ class AmplifiersControllerTest {
             .jsonPath("$.errors[0].code").isEqualTo(code);
     }
 
-    @Test
-    void should_refuse_another_state() {
-        webTestClient.post().uri("/amplifiers/1/power?state=standby&source=dashboard&member=Anna")
-            .exchange()
-            .expectStatus().isBadRequest();
-
-        verifyNoInteractions(powerService);
-    }
-
-    @Test
-    void should_refuse_another_source() {
-        webTestClient.post().uri("/amplifiers/1/power?state=off&source=panel&member=Anna")
-            .exchange()
-            .expectStatus().isBadRequest();
-
-        verifyNoInteractions(powerService);
-    }
-
-    @Test
-    void should_refuse_a_command_without_a_member() {
-        webTestClient.post().uri("/amplifiers/1/power?state=off&source=dashboard")
+    //another state, another source, no member - a 400 of the validation, nothing asked of the service
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "/amplifiers/1/power?state=standby&source=dashboard&member=Anna",
+        "/amplifiers/1/power?state=off&source=panel&member=Anna",
+        "/amplifiers/1/power?state=off&source=dashboard"})
+    void should_refuse_a_malformed_command(final String uri) {
+        webTestClient.post().uri(uri)
             .exchange()
             .expectStatus().isBadRequest();
 
