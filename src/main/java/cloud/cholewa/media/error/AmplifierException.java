@@ -2,7 +2,7 @@ package cloud.cholewa.media.error;
 
 import lombok.Getter;
 
-//An unlock the API refuses, by its cause; one subclass per cause, so each has its own DomainExceptionProcessor of
+//An unlock (HAS-515) or a power command of an amplifier (HAS-579) the API refuses, by its cause; one subclass per cause, so each has its own DomainExceptionProcessor of
 //cholewa-commons with its status (ExceptionHandlerConfig). The message is answered as details for a 4xx only - never
 //what the amplifier or database-service said
 @Getter
@@ -48,6 +48,12 @@ public abstract class AmplifierException extends RuntimeException {
     public static final class RegistryUnavailable extends AmplifierException {
         public RegistryUnavailable() {
             super(AmplifierError.REGISTRY_UNAVAILABLE, "The household profiles could not be read");
+        }
+    }
+
+    public static final class UnknownAmplifier extends AmplifierException {
+        public UnknownAmplifier(final int id) {
+            super(AmplifierError.UNKNOWN_AMPLIFIER, "No amplifier has the id " + id);
         }
     }
 }

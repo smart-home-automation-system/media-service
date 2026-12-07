@@ -49,6 +49,15 @@ media:
   amplifier:
     address: ${amplifier-address}
     timeout: PT5S
+  # the amplifiers switched on and off (HAS-579) - a list, not the device registry: the Denon AV receiver, read and switched
+  # over its telnet control protocol (port 23 when the address gives none; Network Control "Always On", so it answers in
+  # standby). Its address from the manifest of deployment-tools - no default and never in this public repository. The
+  # timeout waits for the connection and, once connected, for the answer (a bare number is seconds, 2 - 30 s)
+  amplifiers:
+    - id: 1
+      vendor: denon
+      address: ${amplifier-denon-address}
+      timeout: PT5S
   # the televisions of the house (epic HAS-531) - a list, not the device registry; a television is told apart by its
   # vendor and its room. The LG of the bedroom, at the treadmill (HAS-533): its address and the SHA-256 of its
   # self-signed certificate from the manifest of deployment-tools, the client key of its pairing from the secret `media`
@@ -122,6 +131,8 @@ cholewa:
       variable: database-password
     - property: media.treadmill.address
       variable: treadmill-address
+    - property: media.amplifiers[0].address
+      variable: amplifier-denon-address
 
 server:
   port: 6200
@@ -208,6 +219,11 @@ internal:
 media:
   amplifier:
     address: localhost:1
+  amplifiers:
+    - id: 1
+      vendor: denon
+      address: localhost:1
+      timeout: PT5S
   televisions:
     - id: 1
       vendor: lg

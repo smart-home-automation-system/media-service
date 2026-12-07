@@ -1,6 +1,9 @@
 package cloud.cholewa.media;
 
 import cloud.cholewa.commons.database.DatabaseProperties;
+import cloud.cholewa.media.config.AmplifiersProperties;
+import cloud.cholewa.media.config.AmplifiersProperties.Amplifier;
+import cloud.cholewa.media.config.AmplifiersProperties.AmplifierVendor;
 import cloud.cholewa.media.config.TreadmillProperties;
 import cloud.cholewa.shelly.http.ShellyRpcClient;
 import cloud.cholewa.shelly.http.ShellyTimeouts;
@@ -35,6 +38,9 @@ class MediaServiceApplicationTest {
     private TreadmillProperties treadmillProperties;
 
     @Autowired
+    private AmplifiersProperties amplifiersProperties;
+
+    @Autowired
     private ShellyTimeouts shellyTimeouts;
 
     //every body filter of the context - Logbook merges them all
@@ -66,6 +72,17 @@ class MediaServiceApplicationTest {
         assertThat(environment.getProperty("media.amplifier.address")).isEqualTo("localhost:1");
         assertThat(environment.getProperty("media.amplifier.timeout")).isEqualTo("PT5S");
         assertThat(environment.getProperty("internal.service.database")).isEqualTo("http://localhost:1");
+    }
+
+    //the address of the Denon has no default: the start is refused without the variable (HAS-579), and a context test
+    //points it at an address nothing listens on
+    @Test
+    void should_require_the_address_of_the_denon() {
+        assertThat(environment.getProperty("cholewa.required-properties[9].property"))
+            .isEqualTo("media.amplifiers[0].address");
+        assertThat(environment.getProperty("cholewa.required-properties[9].variable")).isEqualTo("amplifier-denon-address");
+        assertThat(amplifiersProperties.amplifiers())
+            .containsExactly(new Amplifier(1, AmplifierVendor.DENON, "localhost:1", Duration.ofSeconds(5)));
     }
 
     //the address, the fingerprint and the client key of the LG have no default: the start is refused without the
