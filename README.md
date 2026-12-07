@@ -121,8 +121,9 @@ command is **sent once and never retried**, and is one INFO line with the member
   reading. A television in standby cannot take either: `503 TELEVISION_UNAVAILABLE`.
 - **The Samsung** is switched over Samsung IP Control (HAS-578): one `POST https://<address>:1516/` of JSON-RPC 2.0
   `powerControl` with the token of its pairing and `powerOn` or `powerOff` (two commands, not a toggle; it answers in
-  standby, so no wake), `Accept: application/json` required and the length sent under the exact name `Content-Length`
-  (its server answers `content-length` with 400), TLS pinned by the SHA-256 of its self-signed certificate.
+  standby, so no wake), `Accept: application/json` required and the headers `Host` and `Content-Length` sent under
+  these exact names (its server answers `host` or `content-length` with 400), TLS pinned by the SHA-256 of its
+  self-signed certificate.
   The answer carried out is `{"result":{"power":"<the command>"}}`; the next readings tell the new state. The token is
   never logged (masked in the Logbook bodies).
 
