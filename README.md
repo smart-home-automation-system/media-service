@@ -37,11 +37,12 @@ household switches the LG on and off and chooses its input, and since HAS-578 th
 10 seconds and keeps a diary of the walks - when the belt worked, for how long and how much energy it took; since HAS-538
 the LG follows the treadmill - on with its plug, off 5 minutes after the belt stopped (10 before HAS-584), and since
 HAS-584 the plug of the treadmill is switched off after its television; since HAS-535 the dashboard reads the state of
-each television, its time today, its sessions and its days.
+each television, its time today, its sessions and its days; since HAS-579 a member of the household switches the Denon
+AV receiver on and off, and the dashboard reads whether it is on.
 
 - Its own database `home-automation-media` (since HAS-534), no broker. Calls `database-service` (the household
   profiles) and `amx-service` (the wake of the LG, HAS-537) over k8s DNS, and the Shelly plug of the treadmill on the
-  LAN (HAS-540).
+  LAN (HAS-540), and the Denon AV receiver over telnet on the LAN (HAS-579).
 - Base path `/home/media`, routed by `api-gateway-service` (from HAS-516); the button is on the media page of the
   dashboard (HAS-517).
 - Spring Boot 4.2.0, Java 21; `cholewa-commons` 2.0.0 (the error contract), `smart-home-sdk` 1.29.0 (the household
@@ -52,6 +53,8 @@ each television, its time today, its sessions and its days.
 | Method | Path | Answer |
 |---|---|---|
 | `POST` | `/home/media/amplifier/unlock?source=dashboard&member=<name>` | `202` once the amplifier took the file |
+| `GET` | `/home/media/amplifiers` | every amplifier that is switched: its state, `on` or `off` - left out when not known (HAS-579) |
+| `POST` | `/home/media/amplifiers/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the amplifier answered the state it was sent (HAS-579) |
 | `POST` | `/home/media/televisions/{id}/power?state=on\|off&source=dashboard&member=<name>` | `202` once the television carried the command out, or for `on` of the LG once the Television master took the wake (HAS-537; the Samsung HAS-578) |
 | `POST` | `/home/media/televisions/{id}/input?input=<input>&source=dashboard&member=<name>` | `202` once the television switched to the input (HAS-537) |
 | `GET` | `/home/media/televisions` | every television: its state, since when, its input and its time today (HAS-535) |
@@ -89,6 +92,25 @@ Every refusal above carries its `code` in the error contract of `cholewa-commons
 one longer than 50 characters, or a `source` other than `dashboard` - is a `400` of the validation without a code.
 Every unlock is one INFO line with the member, the source and the outcome; a file the amplifier took adds one INFO line
 with the page of its redirect.
+
+## The Denon AV receiver
+
+Read and switched over its telnet control protocol on port 23 (HAS-579; probed in HAS-576): lines ending in CR, `PW?`
+asks the state (`PWON` / `PWSTANDBY`), `PWON` and `PWSTANDBY` switch it. With Network Control set to "Always On" it
+answers in standby too. Every connected client gets every change, so the answer is the first line after the command that
+answers it - for a command only the line of the state sent; a receiver already in that state may not echo the command,
+so its state is asked a second later. A command is **sent once and never retried**. `GET /home/media/amplifiers` reads
+the receiver when asked: `[{"id":1,"vendor":"denon","state":"on"}]` - `state` is left out when the receiver was not
+reached or did not answer, never sent as off. The member is checked as for the unlock, no role and no permission.
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `UNKNOWN_MEMBER` | no switched-on member of that name |
+| `404` | `UNKNOWN_AMPLIFIER` | no amplifier of `media.amplifiers[]` has that id |
+| `502` | `AMPLIFIER_REFUSED` | the connection closed before the answer |
+| `503` | `AMPLIFIER_UNAVAILABLE` | no connection to the receiver - nothing was sent |
+| `503` | `REGISTRY_UNAVAILABLE` | the household profiles could not be read |
+| `504` | `AMPLIFIER_TIMEOUT` | connected, the state sent not answered in time - the command may have been carried out |
 
 ## The LG television
 
@@ -320,6 +342,9 @@ Deployment is recreated, never rolled.
 |---|---|---|
 | `media.amplifier.address` | none - `amplifier-address`, required | the host of the amplifier on the LAN, from the manifest |
 | `media.amplifier.timeout` | `PT5S` | the wait for the connection and for the answer (a bare number is seconds, 1 - 30 s) |
+| `media.amplifiers[]` | the Denon | the amplifiers that are switched: `id`, `vendor` (`denon`), `address`, `timeout` |
+| `media.amplifiers[0].address` | none - `amplifier-denon-address`, required | the host of the Denon on the LAN (optional port, 23 when none) |
+| `media.amplifiers[0].timeout` | `PT5S` | the wait for the connection and, once connected, for the answer (a bare number is seconds, 2 - 30 s) |
 | `media.televisions[]` | the LG of the bedroom, the Samsung of sanctum | the televisions: `id`, `vendor` (`lg`, `samsung`), `room`, `address`, `fingerprint`, `client-key` (an LG only), `token` (a Samsung only), `timeout` |
 | `media.televisions[0].address` | none - `television-bedroom-address`, required | the host of the LG on the LAN (optional port, 3001 when none) |
 | `media.televisions[0].fingerprint` | none - `television-bedroom-fingerprint`, required | the SHA-256 of its certificate (hex, colons allowed) |
@@ -357,7 +382,7 @@ needs a running Docker - the repository tests run against a PostgreSQL in Testco
 `MockWebServer` or a mock, never the amplifier, a television or the plug. The `local` Spring profile listens on port `6018` (Actuator `8018`)
 and reads the profiles from database-service on `6005`; a local run needs `amplifier-address`,
 `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`, `television-sanctum-address`,
-`television-sanctum-fingerprint`, `television-sanctum-token`, `treadmill-address` and the `database-*` variables. **A local unlock reaches the real amplifier, and a local run writes the database it is
+`television-sanctum-fingerprint`, `television-sanctum-token`, `treadmill-address`, `amplifier-denon-address` and the `database-*` variables. **A local unlock reaches the real amplifier, a local command the real receiver, and a local run writes the database it is
 pointed at**:
 
 ```
