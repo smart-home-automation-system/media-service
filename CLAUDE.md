@@ -13,7 +13,8 @@ its sessions (when the belt worked, how long, the energy); HAS-538 the televisio
 treadmill, off after the belt stopped - 5 minutes since HAS-584, 10 before); HAS-578 the power of the Samsung over
 Samsung IP Control; HAS-535 the usage reads of the televisions
 for their cards on the dashboard (HAS-536); HAS-584 the plug of the treadmill switched off after its television - the
-first command the service sends to a Shelly.
+first command the service sends to a Shelly; HAS-579 the power of the Denon AV receiver over its telnet control
+protocol (read when asked, switched on and off from the dashboard).
 
 Part of the smart-home-automation-system organization — org-wide conventions, the
 repository map and working rules come from the workspace-level context
@@ -21,7 +22,7 @@ repository map and working rules come from the workspace-level context
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude scaffold the service (HAS-514), implement the unlock (HAS-515), the client of the LG
 (HAS-533), the reader of the Samsung (HAS-542), the state tracking (HAS-534), the commands of the LG (HAS-537), the treadmill (HAS-540), its television rule (HAS-538), the usage reads of the televisions (HAS-535), the plug after
-its television (HAS-584), the threshold of the failed readings of the plug (HAS-582) and the power of the Samsung (HAS-578), and reviews them in IntelliJ.
+its television (HAS-584), the threshold of the failed readings of the plug (HAS-582), the power of the Samsung (HAS-578) and the power of the Denon (HAS-579), and reviews them in IntelliJ.
 
 ## Rules of the owner (2026-11-24, moved here from `working-rules.md` with HAS-515)
 
@@ -47,7 +48,8 @@ its television (HAS-584), the threshold of the failed readings of the plug (HAS-
   `powerControl`, from HAS-578); `amx-service` for the wake of the LG
   (`POST /home/amx/television/wake` over k8s DNS, `internal.service.amx`, from HAS-537 - amx-service >= 2.9.0 and the
   module `Gateway_SpringBoot_REST_nl3_1_0` on the Television master); the Shelly plug of the treadmill (TREADMILL, Plug S
-  Gen3) over its RPC (`Switch.GetStatus`, `media.treadmill.address`, from HAS-540; `Switch.Set` off, from HAS-584).
+  Gen3) over its RPC (`Switch.GetStatus`, `media.treadmill.address`, from HAS-540; `Switch.Set` off, from HAS-584); the
+  Denon AV receiver over telnet (port 23, `media.amplifiers[]`, from HAS-579 - `deployment-tools/scripts/media/denon-amplifier.md`).
 - Uses libraries: `cholewa-commons` 2.0.0 (the error contract, `DomainExceptionProcessor`, `DownstreamErrors`, the
   required properties; Logbook in the reactive chain), `smart-home-sdk` 1.29.0 (`HouseholdProfile`, `RoomName`), `shelly-client` 2.7.0 (`ShellyRpcClient` for the plug of the
   treadmill; its `ShellyGen1Client` and `ShellyMqttDecoder` beans come along unused).
@@ -70,7 +72,7 @@ its television (HAS-584), the threshold of the failed readings of the plug (HAS-
   `MockWebServer` over TLS).
 - Local run: `home,local` Spring profiles, port `6018` (Actuator `8018`); in-cluster port `6200`, Actuator `8200`.
   Needs `amplifier-address`, `television-bedroom-address`, `television-bedroom-fingerprint`, `television-client-key`,
-  `television-sanctum-address`, `television-sanctum-fingerprint`, `television-sanctum-token`, `treadmill-address` and `database-password` (all mandatory, no default), the other `database-*` variables
+  `television-sanctum-address`, `television-sanctum-fingerprint`, `television-sanctum-token`, `treadmill-address`, `amplifier-denon-address` and `database-password` (all mandatory, no default), the other `database-*` variables
   and database-service on 6005 - **a local unlock reaches the real amplifier, and a local run writes the production
   database**: rehearse a migration on a throwaway PostgreSQL that speaks SSL, never by a local run.
 - Spring Boot **4.2.0**, logbook 4.2.0; own libraries on the latest releases, as the org rule asks of every service
@@ -108,6 +110,28 @@ its television (HAS-584), the threshold of the failed readings of the plug (HAS-
   - **The codes are an enum** (`AmplifierError`), the names pinned by `AmplifierErrorTest` - the dashboard words each of
     them (HAS-517); a rename is made together with the dashboard. Every unlock is an INFO line with the member, the
     source and the outcome; a file the amplifier took adds an INFO line with the page of its redirect.
+- **The power of the Denon** (HAS-579, `AmplifiersController` -> `AmplifierPowerService` -> `DenonClient`, package
+  `amplifier`; the protocol probed in HAS-576) - what is easy to break:
+  - **`media.amplifiers[]`** - a list of validated records, not the registry, beside `media.amplifier` of the unlock (the
+    Harman Kardon gets no power control - owner, 2026-12-05): `id`, `vendor` (`denon` only), `address` (host, optional
+    port, 23 when none; `amplifier-denon-address`, required, never in this repository), `timeout` (2 - 30 s, a bare number
+    is seconds; the connect timeout and, once connected, the wait for the answer - so a call may take twice it).
+  - **Telnet is a stream, not request and answer**: lines end in CR (`DelimiterBasedFrameDecoder`), every connected client
+    gets every change (`MV565`, `SITV`, `ZMON`, the changes another client caused), so the answer is the first line that
+    answers what was sent - any power line (`PWON` / `PWSTANDBY`) for a reading, **only the line of the state sent** for a
+    command. One short session on a new connection per reading or command.
+  - **A command is sent once** (`PWON` / `PWSTANDBY`); a receiver already in that state may not echo it, so `PW?` is asked
+    after `QUERY_AFTER` (1 s, below the shortest timeout). **The other state is no answer** - a receiver coming out of
+    standby may still answer the query with `PWSTANDBY` before its `PWON` (found by `/code-review`). 202 once the state
+    sent came; not reached 503 `AMPLIFIER_UNAVAILABLE` (nothing sent); connected and the state not answered in time 504
+    `AMPLIFIER_TIMEOUT` (it may have been carried out); the connection closed before it 502 `AMPLIFIER_REFUSED`; an unknown
+    id 404 `UNKNOWN_AMPLIFIER` before the member (`HouseholdMembers`, as the unlock). Every failed command is a WARN - with
+    Network Control "Always On" the receiver answers in standby. The codes share `AmplifierError` with the unlock - the
+    dashboard words them per button.
+  - **`GET /amplifiers`** reads every amplifier when asked (no tracker, nothing stored): `id`, `vendor`, `state` `on` /
+    `off` - left out when not known, never off. A read the dashboard polls never WARNs (not reached DEBUG, unanswered INFO).
+  - **Network Control of the receiver must stay "Always On"** - with "Off in standby" it leaves the network in standby and
+    can be neither read nor switched on.
 - **The televisions** (`media.televisions[]`, package `television`, epic HAS-531) - a list of validated records, not the
   device registry: `id`, `vendor` (`lg` or `samsung`), `room` (a television is told apart by its vendor and its room and
   has no name of its own - owner, 2026-11-28), `address` (host, optional port), `fingerprint` (the SHA-256 of the

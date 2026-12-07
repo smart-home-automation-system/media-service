@@ -28,8 +28,8 @@ import static org.springframework.http.HttpStatus.GATEWAY_TIMEOUT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
-//The error contract of the organization (cholewa-commons) with one processor per cause of a refused unlock (HAS-515) and
-//of a refused command to a television (HAS-537), a refused read of the treadmill (HAS-540) and a refused switch of its
+//The error contract of the organization (cholewa-commons) with one processor per cause of a refused unlock (HAS-515) or
+//power command of an amplifier (HAS-579) and of a refused command to a television (HAS-537), a refused read of the treadmill (HAS-540) and a refused switch of its
 //television rule (HAS-538)
 @Configuration
 public class ExceptionHandlerConfig {
@@ -57,6 +57,8 @@ public class ExceptionHandlerConfig {
                 new DomainExceptionProcessor(BAD_REQUEST, AmplifierError.UNKNOWN_MEMBER)),
             entry(AmplifierException.RegistryUnavailable.class,
                 new DomainExceptionProcessor(SERVICE_UNAVAILABLE, AmplifierError.REGISTRY_UNAVAILABLE)),
+            entry(AmplifierException.UnknownAmplifier.class,
+                new DomainExceptionProcessor(NOT_FOUND, AmplifierError.UNKNOWN_AMPLIFIER)),
             entry(TelevisionException.UnknownTelevision.class,
                 new DomainExceptionProcessor(NOT_FOUND, TelevisionError.UNKNOWN_TELEVISION)),
             entry(TelevisionException.CommandNotSupported.class,
